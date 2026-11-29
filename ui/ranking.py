@@ -626,7 +626,7 @@ RANKING_WEIGHT_GROUPS: dict[str, tuple[tuple[str, tuple[str, ...]], ...]] = {
             ),
         ),
         ("データ信頼度", ("data_quality_score", "metadata_confidence_score")),
-        ("Research確認材料", ("research_score",)),
+        ("根拠資料", ("research_score",)),
     ),
 }
 RANKING_PURPOSE_WEIGHT_PRESETS = {
@@ -1761,16 +1761,18 @@ def ranking_weight_preset_label(preset: str) -> str:
 def ranking_provider_error_rows(
     provider: str,
     symbols: list[str],
-    exc: AppError,
+    exc: Exception,
 ) -> list[dict[str, str]]:
-    details = dict(exc.details)
+    details = dict(exc.details) if isinstance(exc, AppError) else {}
     details.setdefault("provider", provider)
     details.setdefault("symbols", symbols)
+    if not isinstance(exc, AppError):
+        details["error_type"] = type(exc).__name__
     return [
         {
             "symbol": _ranking_error_symbol_summary(symbols),
-            "code": exc.code,
-            "message": exc.message,
+            "code": exc.code if isinstance(exc, AppError) else "ranking_provider_error",
+            "message": exc.message if isinstance(exc, AppError) else str(exc),
             "details": json.dumps(details, ensure_ascii=False, sort_keys=True),
         }
     ]

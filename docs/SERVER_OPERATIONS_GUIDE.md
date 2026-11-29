@@ -1,13 +1,13 @@
 # Smart Market AI Desktop PCサーバー運用ガイド
 
-この文書は、Smart Market AI（SMAI）を家庭内LANのDesktop PCサーバーとして
+この文書は、Smart Market AI（SMAI）をTailscale tailnet内のDesktop PCサーバーとして
 継続運用するための手順です。iPhone / iPadでのSafariアクセスやホーム画面追加は
-[LAN / PWA風アクセスガイド](LAN_PWA_ACCESS_GUIDE.md)を参照してください。
+[MagicDNS / PWA風アクセスガイド](LAN_PWA_ACCESS_GUIDE.md)を参照してください。
 
 ## 1. 運用の全体像
 
 - SMAI本体と重い処理はDesktop PCで動きます。
-- iPhone / iPadは同じ家庭内Wi-Fiから閲覧・操作します。
+- iPhone / iPad、別PCはTailscaleを起動して同じtailnetから閲覧・操作します。
 - 手動利用は `scripts\run_lan_server.bat` を使います。
 - 手動・自動・監視復旧は共通の排他起動を使い、TCP 8501の競合を防ぎます。
 - ログオン時の自動起動はWindowsタスクスケジューラへ登録できます。
@@ -16,9 +16,9 @@
 - Assistant Gatewayは親SMAIのautostartを基本とし、常時起動タスクを別途追加しません。
 
 待受アドレス `0.0.0.0:8501` は全ネットワークインターフェースで接続を受けるための
-設定値であり、ブラウザーで開くURLではありません。Desktop PC自身は
-`http://localhost:8501`、iPhone / iPadは
-`http://<Desktop PCのIPv4>:8501` を開きます。
+設定値であり、ブラウザーで開くURLではありません。通常アクセスは
+`http://desktop-bqrpr4c:8501` に統一します。Desktop PC自身での確認だけは
+`http://localhost:8501` を使います。
 
 ## 2. 手動で起動する
 
@@ -28,37 +28,38 @@
 scripts\run_lan_server.bat
 ```
 
-BATは既定ゲートウェイを持つアダプターのIPv4を自動検出し、利用可能なLAN URLを
-表示します。IPを取得できない場合は、開けない仮URLではなく `localhost` を
-Streamlit表示へ渡し、`ipconfig` での確認を案内します。venvがない場合は起動しません。
+BATは `config/server.yaml`（または `SMAI_TAILSCALE_HOSTNAME`）からMagicDNS URLを
+解決して1つだけ表示します。Tailscale CLIが利用できない場合も、明示設定があれば
+起動は継続します。ブラウザー起動・health checkには `localhost` を使います。venvが
+ない場合は起動しません。
 
-## 3. ログオン時の自動起動を登録する
+## 3. 自動起動を登録する
 
 通常のPowerShellからプロジェクトルートで実行します。
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\register_smai_startup_task.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\server_ops\register_smai_autostart_task.ps1
 ```
 
 登録されるタスク:
 
 | 項目 | 設定 |
 | --- | --- |
-| タスク名 | `SmartMarketAI-LAN-Server` |
-| トリガー | 現在のユーザーのログオン |
+| タスク名 | `SmartMarketAI-Runtime` |
+| トリガー | 管理者として登録した場合はWindows起動時、通常権限なら現在のユーザーのログオン時 |
 | 遅延 | 60秒 |
-| 実行対象 | `scripts\start_smai_server.bat` |
+| 実行対象 | `scripts\start_smai_runtime.ps1` を非表示のPowerShellで実行 |
 | 多重起動 | 新しいインスタンスを開始しない |
 | 失敗時 | 1分間隔で最大3回再試行 |
 
-同名タスクがある場合は現在のプロジェクトパスと設定で更新します。自動起動BATは
+同名タスクがある場合は現在のプロジェクトパスと設定で更新します。自動起動は
 コンソール操作を要求せず、次へログを保存します。
 
 ```text
-logs\server_ops\smai_server_YYYYMMDD_HHMMSS.log
+logs\server_ops\runtime.log
 ```
 
-自動起動時は次の環境変数を設定します。
+自動起動時、未設定の場合は次の環境変数を設定します。
 
 ```text
 SMAI_ASSISTANT_GATEWAY_AUTOSTART=1
@@ -70,6 +71,34 @@ SMAI_ASSISTANT_GATEWAY_AUTOSTART=1
 cache TTLを実行PC向けに切り替えます。Assistant GatewayはSMAIアシスタント利用時に
 親SMAIから必要に応じて起動します。Gateway専用タスクやOllama自動起動の追加は
 本MVP対象外です。
+
+### 3.1 サーバー起動タスク
+
+登録時に旧 `SmartMarketAI-LAN-Server`、`SmartMarketAI-Server-Autostart`、
+`SmartMarketAI-Server-Watch` を無効化します。共通ランチャーは `--resilient` で
+Streamlit子プロセスの予期しない終了を再試行します。明示的な停止ではランチャーも正常終了します。
+
+### 3.2 起動時タスクの取りこぼしに備えるログオン補助
+
+Windows起動時のタスクが実行されず、ログオン後も8501番が停止している場合は、
+現在のユーザーの通常権限でログオン補助タスクを登録できます。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\server_ops\register_smai_logon_recovery_task.ps1
+```
+
+`SmartMarketAI-Server-Logon-Recovery` は登録したユーザーのログオン60秒後に、
+`start_smai_server_hidden.vbs` 経由で共通の `start_smai_runtime.ps1` を非表示で実行します。
+管理者権限の既存起動タスクは保持します。両経路は同じ排他ロックを使用し、
+既に正常なサーバーがあれば補助タスクは正常終了します。実行時間制限はなく、
+失敗時は1分間隔で最大3回再試行し、起動ログは既存の `logs\server_ops` へ記録します。
+これはログオン時の補助であり、ログオン前の起動を保証するものではありません。
+
+補助タスクだけを解除する場合は次を実行します。
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\server_ops\register_smai_logon_recovery_task.ps1 -Unregister
+```
 
 ## 4. 状態を確認する
 
@@ -84,7 +113,7 @@ scripts\check_smai_server_status.bat
 - Ollama（任意）: `http://127.0.0.1:11434/api/tags`
 
 GatewayやOllamaが `NG` でも、SMAI本体が `OK` なら通常画面とdeterministic fallbackは
-利用できます。LAN IPv4を取得できた場合はiPhone / iPad向けURLも表示します。
+利用できます。状態確認BATは通常アクセスURL `http://desktop-bqrpr4c:8501` も表示します。
 
 ## 5. SMAIサーバーを停止する
 
@@ -108,21 +137,18 @@ scripts\stop_smai_server.bat /quiet
 ## 6. 自動起動を解除する
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\unregister_smai_startup_task.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\server_ops\unregister_smai_autostart_task.ps1
 ```
 
 タスクが存在しない場合もエラーにはせず、その旨を表示します。解除してもSMAI本体、
 設定、ログ、銘柄DBは削除しません。既に起動中のサーバーは停止BATで終了します。
 
-## 7. Windows FirewallとIP固定
+## 7. Windows FirewallとMagicDNS
 
-- Windows FirewallはTCP 8501をプライベートネットワークだけ許可します。
-- パブリックネットワークは許可しません。
+- Windows FirewallがTCP 8501のSMAI待受を遮断していないことを確認します。
 - ルーターのポート開放・ポート転送は行いません。
-- Desktop PCのIP固定はWindows側の手入力より、Deco X50などルーター側のDHCP予約を
-  推奨します。
-
-IPが変わるとiPhone / iPadのホーム画面ショートカットの接続先も変わります。
+- MagicDNS URLを使うため、LAN IPv4のDHCP予約やIP固定は通常不要です。
+- 接続端末とサーバーPCはTailscaleを起動し、同じtailnetへ参加させます。
 
 ## 8. 銘柄DBメンテナンス
 
@@ -182,8 +208,8 @@ SMAI_SYMBOL_MAINTENANCE_RETRY_COOLDOWN_HOURS=24
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\register_symbol_maintenance_if_due_task.ps1
 ```
 
-タスク名は `SmartMarketAI-Symbol-Maintenance-IfDue` です。現在のユーザーのログオンから
-10分後に `scripts\run_symbol_maintenance_if_due.bat` を実行します。既に実行中なら
+タスク名は `SmartMarketAI-Symbol-Maintenance-IfDue` です。毎日03:30に
+`scripts\run_symbol_maintenance_if_due.bat` を実行します。既に実行中なら
 新しいインスタンスを開始せず、タスク自体の失敗時再試行は30分後の1回だけです。
 再試行時も24時間cooldown判定を通るため、重い一括更新を連続実行しません。
 `run_symbol_universe_import_all.bat` をタスクへ直接登録することはありません。
@@ -197,7 +223,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\unregister_sym
 登録状態の確認:
 
 ```powershell
-Get-ScheduledTask -TaskName "SmartMarketAI-LAN-Server"
+Get-ScheduledTask -TaskName "SmartMarketAI-Runtime"
 Get-ScheduledTask -TaskName "SmartMarketAI-Symbol-Maintenance-IfDue"
 ```
 
@@ -240,23 +266,22 @@ metadata coverage、Yahoo coverageの個別定期ジョブ化、失敗通知、l
 
 ## 9. セキュリティ境界
 
-本MVPは信頼できる家庭内LANだけを対象とします。次は対象外です。
+本MVPはTailscale tailnet内の利用を対象とします。次は対象外です。
 
 - インターネットへの直接公開
 - ルーターのポート開放
 - 認証なしの外部公開
-- 外出先アクセス
-- HTTPS、VPN、Tailscale、Cloudflare Tunnel
+- Tailscale Funnel、Cloudflare Tunnelなどの公開経路
 - Service Workerを含む完全PWA
 
-外部アクセスが必要になった場合は、認証・HTTPS・VPN・ログ監視を含む別フェーズで
+インターネット上の外部公開が必要になった場合は、認証・HTTPS・ログ監視を含む別フェーズで
 設計してください。
 
 ## 10. トラブルシュート
 
 ### 自動起動しない
 
-1. タスクスケジューラで `SmartMarketAI-LAN-Server` の最終実行結果を確認します。
+1. タスクスケジューラで `SmartMarketAI-Runtime` の最終実行結果を確認します。
 2. `logs\server_ops\` の最新ログを確認します。
 3. `venv_SMAI\Scripts\python.exe` が存在するか確認します。
 4. `scripts\check_smai_server_status.bat` を実行します。

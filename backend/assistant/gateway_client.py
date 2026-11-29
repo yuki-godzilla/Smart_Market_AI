@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import ValidationError
 
+from backend.assistant.answer_grounding import assistant_answer_rejection
 from backend.assistant.gateway_contracts import (
     AssistantGatewayMessage,
     AssistantGatewayReferencedSection,
@@ -760,12 +761,15 @@ class GatewayBackedAssistantService:
                 gateway_url=getattr(self.gateway_client, "context_answer_url", None),
             )
 
-        if not gateway_response.answer.strip():
+        rejection = assistant_answer_rejection(
+            gateway_request, gateway_response, intent=fallback_response.intent
+        )
+        if rejection:
             return _fallback_response(
                 fallback_response,
                 request_id=gateway_request.request_id,
                 started=started,
-                reason="empty_llm_answer",
+                reason=rejection,
                 timeout_sec=timeout_sec,
                 context_tokens_estimate=context_tokens_estimate,
                 prompt_chars=prompt_chars,

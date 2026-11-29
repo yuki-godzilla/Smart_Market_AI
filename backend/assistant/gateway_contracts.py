@@ -13,9 +13,14 @@ from backend.reporting import (
     DecisionReportSection,
 )
 
+from .news_interpretation_contracts import AssistantGatewayNewsInterpretation
+
 ASSISTANT_CONTEXT_BUNDLE_SCHEMA_VERSION = "assistant-context-bundle-v1"
 ASSISTANT_GATEWAY_REQUEST_SCHEMA_VERSION = "assistant-gateway-request-v1"
 ASSISTANT_GATEWAY_RESPONSE_SCHEMA_VERSION = "assistant-gateway-response-v1"
+ASSISTANT_GATEWAY_RADAR_INTERPRETATION_SCHEMA_VERSION = "radar_interpretation.v1"
+ASSISTANT_GATEWAY_RADAR_OVERVIEW_INTERPRETATION_SCHEMA_VERSION = "radar_overview_interpretation.v1"
+ASSISTANT_GATEWAY_RANKING_INTERPRETATION_SCHEMA_VERSION = "ranking_interpretation.v1"
 ASSISTANT_PLANNER_REQUEST_SCHEMA_VERSION = "assistant_tool_planner_request.v1"
 ASSISTANT_PLANNER_RESPONSE_SCHEMA_VERSION = "assistant_tool_planner_response.v1"
 ASSISTANT_PLANNER_PROMPT_VERSION = "assistant_tool_planner_mvp.v1"
@@ -44,6 +49,9 @@ AssistantGatewayTaskType = Literal[
     "decision_report_draft",
     "llm_factor_generation",
     "cockpit_interpretation",
+    "radar_overview_interpretation",
+    "news_interpretation",
+    "ranking_interpretation",
     "report_export_summary",
     "assistant_tool_plan",
 ]
@@ -144,6 +152,7 @@ class AssistantGatewayRequest(StrictBaseModel):
     message_history: list[AssistantGatewayMessage] = Field(default_factory=list)
     active_context_id: str | None = Field(default=None, min_length=1)
     referenced_context_ids: list[str] = Field(default_factory=list)
+    response_schema: str | None = Field(default=None, min_length=1)
     task_type: AssistantGatewayTaskType = "free_chat"
     execution_mode: AssistantGatewayExecutionMode = "auto"
     environment_profile: AssistantGatewayEnvironmentProfile = "notebook"
@@ -159,6 +168,106 @@ class AssistantGatewayReferencedSection(StrictBaseModel):
     source_kind: str = Field(min_length=1)
 
 
+class AssistantGatewayEvidencePoint(StrictBaseModel):
+    """One short response field tied to exact client-provided evidence IDs."""
+
+    text: str = Field(min_length=1, max_length=320)
+    cited_evidence_ids: list[str] = Field(min_length=1, max_length=5)
+
+
+class AssistantGatewayRadarInterpretation(StrictBaseModel):
+    """Evidence-bound payload used only for the optional Investment Radar memo."""
+
+    schema_version: str = Field(
+        default=ASSISTANT_GATEWAY_RADAR_INTERPRETATION_SCHEMA_VERSION,
+        min_length=1,
+    )
+    candidate_id: str = Field(min_length=1)
+    summary: AssistantGatewayEvidencePoint
+    positive_materials: list[AssistantGatewayEvidencePoint] = Field(
+        default_factory=list, max_length=4
+    )
+    cautions: list[AssistantGatewayEvidencePoint] = Field(default_factory=list, max_length=4)
+    unknowns: list[AssistantGatewayEvidencePoint] = Field(default_factory=list, max_length=4)
+    next_checkpoints: list[AssistantGatewayEvidencePoint] = Field(
+        default_factory=list, max_length=4
+    )
+
+
+class AssistantGatewayRankingCandidateNote(StrictBaseModel):
+    """One explanation for an already-ranked candidate without reordering it."""
+
+    candidate_id: str = Field(min_length=1)
+    reading: AssistantGatewayEvidencePoint
+    caution: AssistantGatewayEvidencePoint | None = None
+    next_check: AssistantGatewayEvidencePoint
+
+
+class AssistantGatewayRadarOverviewSectorNote(StrictBaseModel):
+    sector_id: str = Field(min_length=1)
+    reading: AssistantGatewayEvidencePoint
+
+
+class AssistantGatewayRadarOverviewThemeNote(StrictBaseModel):
+    theme_id: str = Field(min_length=1)
+    related_candidate_ids: list[str] = Field(default_factory=list, max_length=3)
+    reading: AssistantGatewayEvidencePoint
+
+
+class AssistantGatewayRadarOverviewDeepDiveHint(StrictBaseModel):
+    candidate_id: str = Field(min_length=1)
+    reason: AssistantGatewayEvidencePoint
+
+
+class AssistantGatewayRadarOverviewInterpretation(StrictBaseModel):
+    """Strict screen-wide Radar explanation over an already-built candidate map."""
+
+    schema_version: str = Field(
+        default=ASSISTANT_GATEWAY_RADAR_OVERVIEW_INTERPRETATION_SCHEMA_VERSION,
+        min_length=1,
+    )
+    radar_context_id: str = Field(min_length=1)
+    context_hash: str = Field(min_length=1)
+    summary: AssistantGatewayEvidencePoint
+    candidate_set_movement: AssistantGatewayEvidencePoint | None = None
+    sector_notes: list[AssistantGatewayRadarOverviewSectorNote] = Field(
+        default_factory=list, max_length=4
+    )
+    theme_notes: list[AssistantGatewayRadarOverviewThemeNote] = Field(
+        default_factory=list, max_length=3
+    )
+    deep_dive_hints: list[AssistantGatewayRadarOverviewDeepDiveHint] = Field(
+        default_factory=list, max_length=2
+    )
+    unknowns: list[AssistantGatewayEvidencePoint] = Field(default_factory=list, max_length=4)
+    next_checkpoints: list[AssistantGatewayEvidencePoint] = Field(
+        default_factory=list, max_length=4
+    )
+
+
+class AssistantGatewayRankingInterpretation(StrictBaseModel):
+    """Strict evidence-bound payload for explicit Ranking interpretation."""
+
+    schema_version: str = Field(
+        default=ASSISTANT_GATEWAY_RANKING_INTERPRETATION_SCHEMA_VERSION,
+        min_length=1,
+    )
+    ranking_context_id: str = Field(min_length=1)
+    summary: AssistantGatewayEvidencePoint
+    common_strengths: list[AssistantGatewayEvidencePoint] = Field(
+        default_factory=list, max_length=4
+    )
+    common_cautions: list[AssistantGatewayEvidencePoint] = Field(default_factory=list, max_length=4)
+    metric_notes: list[AssistantGatewayEvidencePoint] = Field(default_factory=list, max_length=4)
+    sector_notes: list[AssistantGatewayEvidencePoint] = Field(default_factory=list, max_length=4)
+    candidate_notes: list[AssistantGatewayRankingCandidateNote] = Field(
+        default_factory=list, max_length=5
+    )
+    next_checkpoints: list[AssistantGatewayEvidencePoint] = Field(
+        default_factory=list, max_length=4
+    )
+
+
 class AssistantGatewayResponse(StrictBaseModel):
     """SMAI-facing response shape expected from the external LLM Gateway."""
 
@@ -168,6 +277,10 @@ class AssistantGatewayResponse(StrictBaseModel):
     cautions: list[str] = Field(default_factory=list)
     next_checkpoints: list[str] = Field(default_factory=list)
     referenced_sections: list[AssistantGatewayReferencedSection] = Field(default_factory=list)
+    radar_interpretation: AssistantGatewayRadarInterpretation | None = None
+    radar_overview_interpretation: AssistantGatewayRadarOverviewInterpretation | None = None
+    news_interpretation: AssistantGatewayNewsInterpretation | None = None
+    ranking_interpretation: AssistantGatewayRankingInterpretation | None = None
     confidence: AssistantGatewayConfidence = "low"
     safety_notes: list[str] = Field(default_factory=list)
     provider: str | None = Field(default=None, min_length=1)
@@ -321,6 +434,7 @@ def build_assistant_gateway_request(
     message_history: Sequence[AssistantGatewayMessage] = (),
     active_context_id: str | None = None,
     referenced_context_ids: Sequence[str] = (),
+    response_schema: str | None = None,
     task_type: AssistantGatewayTaskType = "free_chat",
     execution_mode: AssistantGatewayExecutionMode = "auto",
     environment_profile: AssistantGatewayEnvironmentProfile = "notebook",
@@ -337,6 +451,7 @@ def build_assistant_gateway_request(
         message_history=list(message_history),
         active_context_id=active_context_id or context.active_context_id,
         referenced_context_ids=list(referenced_context_ids),
+        response_schema=response_schema,
         task_type=task_type,
         execution_mode=execution_mode,
         environment_profile=environment_profile,
@@ -375,7 +490,9 @@ def _context_section_from_report_section(
         provider=(
             _trim_text(section.source.provider, max_text_chars) if section.source.provider else None
         ),
-        symbol=_trim_text(section.source.symbol, max_text_chars) if section.source.symbol else None,
+        symbol=(
+            _trim_text(section.source.symbol, max_text_chars) if section.source.symbol else None
+        ),
         summary=summary,
         rows=rows,
         warnings=warnings,

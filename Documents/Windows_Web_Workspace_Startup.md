@@ -9,7 +9,7 @@ The only user-facing local workspace is the pair of browser applications:
 - Smart Market AI: `http://localhost:8501`
 - SMAI Analytics: `http://localhost:8502`
 
-The Analytics repository owns browser-window opening and placement. This repository owns the main SMAI runtime and its recovery watcher.
+The Analytics repository owns browser-window opening and placement. This repository owns the SMAI runtime and its supervisor.
 
 ## Runtime architecture
 
@@ -17,14 +17,14 @@ The Analytics repository owns browser-window opening and placement. This reposit
 
 The runtime preserves:
 
-- `0.0.0.0:8501` LAN binding
+- LAN binding on the configured port (8501 by default)
 - Tailscale/LAN reachability
 - duplicate-safe startup lock and health reuse
 - maintenance startup state
 - resilient Streamlit restart
 - Assistant Gateway autostart
 
-The watcher is also registered as a hidden PowerShell task. Recovery starts `scripts/start_smai_runtime.ps1`; it no longer goes through the legacy `start_smai_server.bat`/CMD path.
+The supervisor retries unexpected Streamlit exits with bounded backoff. Explicit stops exit the supervisor successfully so Task Scheduler does not retry them. The legacy watcher task is disabled by default. If run separately, it checks for a stop intent before recovering through `scripts/start_smai_runtime.ps1`.
 
 ## Lifecycle telemetry
 
@@ -47,19 +47,16 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\scripts\server_ops\register_smai_autostart_task.ps1
 ```
 
-The registration disables the legacy `SmartMarketAI-LAN-Server` and `SmartMarketAI-Server-Autostart` tasks when present and registers:
+The script registers `SmartMarketAI-Runtime` and disables any legacy `SmartMarketAI-LAN-Server`, `SmartMarketAI-Server-Autostart` and `SmartMarketAI-Server-Watch` tasks. It starts the runtime after a 60-second delay at Windows startup when registered by an administrator, or at user logon otherwise. The runtime task uses hidden PowerShell and `MultipleInstances IgnoreNew`.
 
-- `SmartMarketAI-Runtime`
-- `SmartMarketAI-Server-Watch`
-
-Both actions use hidden PowerShell and `MultipleInstances IgnoreNew`.
+The optional logon recovery task starts the same runtime and shares its startup lock. Register it with `scripts/server_ops/register_smai_logon_recovery_task.ps1`.
 
 ## Logs
 
 Operational output is written under `logs/server_ops/`, including:
 
 - `runtime.log`
-- `watch_server.log`
+- `watch_server.log` (when the watcher is run)
 - `maintenance.log`
 
 Console UI is not an operational dependency.
@@ -69,10 +66,10 @@ Console UI is not an operational dependency.
 On the Windows server PC, verify after logoff/logon or reboot:
 
 1. No CMD, PowerShell, Python, or Streamlit console is visible.
-2. `http://localhost:8501/_stcore/health` returns healthy.
-3. LAN and Tailscale access to the existing port 8501 remain available.
+2. The health endpoint on the configured port (by default `http://localhost:8501/_stcore/health`) returns `ok`.
+3. LAN and Tailscale access to that port remain available.
 4. Re-running the runtime registration/start path does not create a second Streamlit server.
-5. Stopping the Streamlit child for a controlled recovery test causes the watcher to recover through the hidden runtime launcher.
-6. `runtime_lifecycle.json` progresses through startup to `READY`.
+5. A simulated unexpected Streamlit exit in a test environment triggers recovery by the supervisor. An explicit stop leaves the service stopped.
+6. `runtime_lifecycle.json` progresses through startup to `READY` with the configured port.
 
 The browser workspace and rightmost-monitor 50/50 layout are documented and registered from the `SMAI_Server_Analytics` repository.

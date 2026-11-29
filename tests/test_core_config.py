@@ -17,9 +17,13 @@ def test_settings_defaults_are_external_yahoo_first(monkeypatch):
     settings = get_settings()
 
     assert settings.app.base_currency == "JPY"
+    assert settings.network.main_application.scheme == "http"
+    assert settings.network.main_application.port == 8501
+    assert settings.network.tailscale_hostname is None
     assert settings.dataaccess.provider == "yahoo"
     assert settings.dataaccess.allow_external_providers is True
     assert settings.dataaccess.cache.backend == "memory"
+    assert settings.dataaccess.timeouts_ms.operation == 45000
     assert settings.portfolio.solver.backend == "none"
     assert settings.scoring.weights.screening == 0.5
     assert settings.scoring.weights.research == 0.0
@@ -45,6 +49,19 @@ def test_settings_defaults_are_external_yahoo_first(monkeypatch):
     assert settings.llm_factor.live.response_schema_version == "llm_factor.v1"
     assert settings.llm_factor.live.preferred_profile == "desktop_analysis"
     assert settings.llm_factor.live.cache_enabled is True
+    assert settings.llm_interpretation.radar_overview.enabled is False
+    assert settings.llm_interpretation.radar_overview.schema_version == (
+        "radar_overview_interpretation.v1"
+    )
+    assert settings.llm_interpretation.radar_overview.cache_ttl_seconds == 21600
+    assert settings.llm_interpretation.radar_overview.max_themes == 3
+    assert settings.llm_interpretation.ranking.enabled is False
+    assert settings.llm_interpretation.ranking.execution_mode == "auto"
+    assert settings.llm_interpretation.ranking.environment_profile == "notebook"
+    assert settings.llm_interpretation.ranking.preferred_profile == "desktop_fast"
+    assert settings.llm_interpretation.ranking.schema_version == "ranking_interpretation.v1"
+    assert settings.llm_interpretation.ranking.cache_ttl_seconds == 21600
+    assert settings.llm_interpretation.ranking.max_candidates == 5
     assert settings.performance_profiles["notebook"].external_fetch.max_workers == 4
     assert settings.performance_profiles["workstation"].external_fetch.max_workers == 10
     assert settings.performance_profiles["notebook"].external_fetch.global_timeout_sec == 30.0
@@ -152,6 +169,61 @@ def test_settings_can_load_explicit_assistant_llm_planner_opt_in():
     assert planner.model == "qwen3:1.7b"
     assert planner.execution_mode == "light"
     assert planner.preferred_profile == "assistant_fast"
+
+
+def test_settings_can_load_explicit_radar_interpretation_opt_in():
+    settings = Settings.model_validate(
+        {
+            "llm_interpretation": {
+                "radar": {
+                    "enabled": True,
+                    "base_url": "http://127.0.0.1:8088",
+                    "context_answer_path": "/api/v1/context-answer",
+                    "timeout_seconds": 12.0,
+                    "execution_mode": "light",
+                    "environment_profile": "notebook",
+                    "preferred_profile": "desktop_fast",
+                    "prompt_version": "radar_interpretation_mvp.v1",
+                    "schema_version": "radar_interpretation.v1",
+                    "max_citations": 5,
+                    "max_context_text_chars": 320,
+                }
+            }
+        }
+    )
+
+    radar = settings.llm_interpretation.radar
+    assert radar.enabled is True
+    assert radar.timeout_seconds == 12.0
+    assert radar.schema_version == "radar_interpretation.v1"
+    assert radar.max_citations == 5
+
+
+def test_settings_can_load_explicit_radar_overview_interpretation_opt_in():
+    settings = Settings.model_validate(
+        {
+            "llm_interpretation": {
+                "radar_overview": {
+                    "enabled": True,
+                    "timeout_seconds": 20.0,
+                    "execution_mode": "light",
+                    "schema_version": "radar_overview_interpretation.v1",
+                    "cache_ttl_seconds": 3600,
+                    "max_themes": 2,
+                    "max_sector_groups": 3,
+                    "max_deep_dive_candidates": 1,
+                }
+            }
+        }
+    )
+
+    overview = settings.llm_interpretation.radar_overview
+    assert overview.enabled is True
+    assert overview.timeout_seconds == 20.0
+    assert overview.schema_version == "radar_overview_interpretation.v1"
+    assert overview.cache_ttl_seconds == 3600
+    assert overview.max_themes == 2
+    assert overview.max_deep_dive_candidates == 1
 
 
 def test_settings_can_load_explicit_llm_factor_live_opt_in():

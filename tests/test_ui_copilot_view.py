@@ -6,6 +6,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
+import pytest
 from streamlit.testing.v1 import AppTest
 
 from backend.assistant import (
@@ -18,10 +19,19 @@ from backend.assistant import (
     execute_assistant_tool_plan,
 )
 from backend.core.config import Settings
+from backend.reporting import build_decision_report_context, build_report_section
 from backend.research import ExternalResearchFetchManifestEntry, ExternalResearchFetchResult
+from ui.copilot_conversation_content import copilot_conversation_presets as content_presets
+from ui.copilot_model_policy import (
+    COPILOT_LLM_MODEL_OPTIONS,
+    model_option_for_profile_model,
+)
+from ui.copilot_model_policy import (
+    assistant_model_display as _assistant_model_display,
+)
+from ui.style_assets import SMAI_BASE_TOKEN_CSS
 from ui.views.copilot import (
     COPILOT_CHAT_HISTORY_STATE_KEY,
-    COPILOT_LLM_MODEL_OPTIONS,
     COPILOT_PENDING_DECISION_REPORT_DRAFT_STATE_KEY,
     COPILOT_RUNTIME_STATUS_STATE_KEY,
     COPILOT_WARMUP_AUTO_TRANSITION_STATE_KEY,
@@ -29,16 +39,19 @@ from ui.views.copilot import (
     CopilotGatewayRuntimeConfig,
     _apply_copilot_warmup_auto_transition,
     _assistant_model_choice_label,
-    _assistant_model_display,
     _assistant_runtime_status_for_header,
     _chat_header_html,
     _context_for_llm,
+    _conversation_answer,
+    _execute_confirmed_assistant_action,
     _fallback_free_chat_answer,
+    _first_confirmable_action_id,
     _gateway_question,
     _intent_from_message,
     _llm_model_option_for_profile_model,
     _llm_model_option_from_label,
     _llm_model_option_label,
+    _material_status,
     _pending_detail_html,
     _pending_steps_for_intent,
     _probe_copilot_gateway_runtime,
@@ -143,6 +156,41 @@ def _loading_headlines() -> AssistantLoadingHeadlines:
     )
 
 
+def test_confirmed_refresh_news_is_wired_without_exposing_headlines(monkeypatch):
+    calls: list[dict[str, object]] = []
+
+    def fake_refresh(**kwargs: object) -> dict[str, object]:
+        calls.append(kwargs)
+        return {
+            "refreshed": True,
+            "skipped": False,
+            "used_fallback_cache": False,
+            "snapshot": {
+                "generated_at": "2026-09-08T01:30:00+00:00",
+                "stream_headlines": [{"title": "provider raw headline"}],
+                "category_lanes": [],
+                "heatmap_cells": [],
+            },
+        }
+
+    monkeypatch.setattr("ui.views.copilot._refresh_news_for_assistant_action", fake_refresh)
+    news_context = next(
+        context for context in copilot_context_options() if context.page_key == "news"
+    )
+
+    result = _execute_confirmed_assistant_action(
+        {"question": "ニュースを更新して", "answer": "確認後に更新します。"},
+        action_id="refresh_news",
+        context=news_context,
+    )
+
+    assert result.status == "success"
+    assert result.details["item_count"] == 1
+    assert "provider raw headline" not in json.dumps(result.model_dump(mode="json"))
+    assert calls[0]["allow_network"] is True
+    assert calls[0]["force"] is True
+
+
 def test_copilot_loading_panel_uses_investment_radar_asset_and_hides_when_ready():
     markup = copilot_loading_panel_html(
         _warmup_status("warming"),
@@ -153,11 +201,12 @@ def test_copilot_loading_panel_uses_investment_radar_asset_and_hides_when_ready(
     assert 'data-testid="assistant-loading-radar-icon"' in markup
     assert 'data-testid="assistant-loading-modal"' in markup
     assert 'data-testid="assistant-loading-animation"' in markup
-    assert 'section[data-testid="stSidebar"]' in markup
+    assert 'section[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"]' in markup
     assert (
         ".smai-warmup-overlay{position:fixed;z-index:2000;inset:0;display:grid;place-items:center;"
         in markup
     )
+    assert "z-index:2001!important" in markup
     assert "max-height:calc(100dvh - 48px)" in markup
     assert 'alt="投資レーダー"' in markup
     assert "SMAIナビが市場の気配を確認中です" in markup
@@ -262,16 +311,16 @@ def test_model_selector_is_environment_only_selectbox_next_to_chat():
     assert "[選択中]" in _assistant_model_choice_label("qwen3:14b", badge="選択中")
 
 
-def test_copilot_layout_uses_shared_wide_lane():
+def test_copilot_layout_uses_one_readable_chat_lane():
     css = Path("ui/styles.py").read_text(encoding="utf-8")
 
     lane_gutter = "calc(100% - var(--smai-content-gutter))"
     shared_lane = f"width: min(var(--smai-content-max-width), {lane_gutter});"
     chat_lane = f"width: min(var(--smai-chat-main-width), {lane_gutter});"
-    assert "--smai-content-max-width: 1320px;" in css
-    assert "--smai-chat-main-width: 1180px;" in css
-    assert css.count(shared_lane) >= 5
-    assert chat_lane in css
+    assert "--smai-content-max-width: 1320px;" in SMAI_BASE_TOKEN_CSS
+    assert "--smai-chat-main-width: 1080px;" in SMAI_BASE_TOKEN_CSS
+    assert shared_lane not in css
+    assert css.count(chat_lane) >= 8
     assert ".smai-copilot-chat-topbar" in css
     assert "grid-template-columns: auto minmax(0, 1fr) auto;" in css
     assert ".smai-copilot-chat-actions-anchor" in css
@@ -385,6 +434,8 @@ def test_copilot_routes_concept_and_broad_discovery_without_forcing_stock_analys
 def test_copilot_conversation_presets_define_six_entry_intents():
     presets = copilot_conversation_presets()
 
+    assert presets == content_presets()
+
     assert [preset.intent for preset in presets] == [
         "app_help",
         "stock_summary",
@@ -424,6 +475,16 @@ def test_copilot_llm_model_option_normalizes_mismatched_profile_and_model():
     assert profile == "desktop_analysis"
     assert model == "qwen3:14b"
     assert purpose == "高精度 / 銘柄分析・RAG向け / 高負荷"
+
+
+def test_copilot_model_policy_has_no_gateway_or_streamlit_dependency():
+    profile, model, purpose = model_option_for_profile_model("unknown", "qwen3:30b")
+
+    assert (profile, model, purpose) == (
+        "desktop_heavy",
+        "qwen3:30b",
+        "最高精度 / 詳細分析・レポート向け / 高負荷",
+    )
 
 
 def test_copilot_llm_model_option_label_round_trips():
@@ -634,6 +695,44 @@ def test_fallback_free_chat_answer_handles_wellbeing_greeting():
     assert "fallback" not in answer.lower()
 
 
+def test_app_help_uses_known_screen_names_when_live_answer_hallucinates_navigation():
+    response = AssistantResponse(
+        intent="unknown",
+        answer=("まず市場概要を見て、次に個別銘柄と投資分析の画面で詳細を確認してください。"),
+        response_source="llm",
+    )
+
+    answer = _conversation_answer(
+        intent="app_help",
+        question="ランキングで候補を見つけた後、どの画面を使えばよいですか？",
+        response=response,
+    )
+
+    assert "銘柄コックピット" in answer
+    assert "銘柄ランキング" in answer
+    assert "投資レーダー" in answer
+    assert "市場概要" not in answer
+
+
+def test_app_help_keeps_grounded_live_answer_with_all_known_screen_names():
+    response = AssistantResponse(
+        intent="unknown",
+        answer=(
+            "銘柄ランキングで候補を探し、銘柄コックピットで価格・予測を確認します。"
+            "市場全体の材料は投資レーダーで確認してください。"
+        ),
+        response_source="llm",
+    )
+
+    answer = _conversation_answer(
+        intent="app_help",
+        question="SMAIの使い方を教えてください。",
+        response=response,
+    )
+
+    assert answer == response.answer
+
+
 def test_copilot_turn_html_separates_user_and_smai_messages():
     markup = copilot_turn_html(
         {
@@ -839,7 +938,10 @@ def test_copilot_turn_from_response_adds_natural_lead_and_meta():
         executed_checks=["現在文脈を確認"],
     )
 
-    assert turn["answer"].startswith("はい。SMAIは目的別に画面を使い分ける")
+    assert turn["answer"].startswith("SMAIは、目的別に画面を使い分ける")
+    assert "銘柄コックピット" in turn["answer"]
+    assert "銘柄ランキング" in turn["answer"]
+    assert "投資レーダー" in turn["answer"]
     assert turn["response_meta"] == "qwen3:8b / live / assistant_fast / ollama / app_help / 4230ms"
     assert turn["latency_ms"] == "4230"
     assert turn["gateway_status"] == "ok"
@@ -866,6 +968,87 @@ def test_copilot_turn_from_response_hides_internal_prompt_text():
     assert (
         turn["response_meta"] == "SMAI通常回答 / fallback: gateway_timeout / forecast_risk_compare"
     )
+
+
+def test_explicit_news_refresh_turn_is_short_and_has_one_confirmed_action():
+    turn = _turn_from_response(
+        copilot_context_options()[3],
+        "ニュースを更新して",
+        AssistantResponse(
+            intent="research",
+            answer="ignored gateway text",
+            reasons=["不要な強気材料"],
+            cautions=["不要な弱気材料"],
+            next_checkpoints=["不要な次の確認"],
+            response_source="llm",
+        ),
+        intent="news_materials",
+        executed_checks=["銘柄を特定できませんでした。"],
+    )
+
+    plan = json.loads(turn["assistant_tool_plan"])
+    assert turn["answer"] == "ニュースを更新できます。内容を確認してから実行してください。"
+    assert turn["reasons"] == ""
+    assert turn["cautions"] == ""
+    assert turn["next_checkpoints"] == ""
+    assert turn["memo_points"] == ""
+    assert [step["action_id"] for step in plan["steps"]] == ["refresh_news"]
+
+
+def test_static_news_screen_description_is_not_reported_as_acquired_material():
+    status = dict(_material_status(copilot_context_options()[3]))
+
+    assert status["ニュース"] == "なし"
+    assert status["価格"] == "なし"
+    assert status["Research Evidence"] == "なし"
+
+
+@pytest.mark.parametrize(
+    ("prompt", "expected"),
+    [
+        ("ニュースは更新できますか？", "実行前に内容を確認できます"),
+        ("ニュースを更新してほしくない", "ニュースは更新しません"),
+        ("ニュースを更新して、ランキングも作り直して", "まとめて実行しません"),
+    ],
+)
+def test_copilot_page_news_update_wording_answers_without_action_cards(
+    monkeypatch, prompt: str, expected: str
+):
+    monkeypatch.setenv("SMAI_DISABLE_BACKGROUND_WORKERS", "1")
+    app = AppTest.from_file("ui/app.py", default_timeout=40)
+    app.session_state["sidemenu_page"] = "copilot"
+    _reset_copilot_session(app)
+    app.run()
+
+    app.text_input[0].set_value(prompt)
+    _click_button_label(app, "送信")
+
+    turn = app.session_state[COPILOT_CHAT_HISTORY_STATE_KEY][-1]
+    assert not app.exception
+    assert expected in turn["answer"]
+    assert turn["executed_checks"] == ""
+    assert turn["assistant_tool_plan"] == ""
+    assert turn["assistant_action_card_level"] == "0"
+    assert "強気材料" not in copilot_answer_detail_html(turn)
+    assert any("smai-copilot-latest" in str(item.value) for item in app.markdown)
+    assert app.session_state[COPILOT_RUNTIME_STATUS_STATE_KEY]["state"] != "generating"
+
+
+def test_copilot_page_news_suggestion_without_symbol_does_not_invent_materials(monkeypatch):
+    monkeypatch.setenv("SMAI_DISABLE_BACKGROUND_WORKERS", "1")
+    app = AppTest.from_file("ui/app.py", default_timeout=40)
+    app.session_state["sidemenu_page"] = "copilot"
+    _reset_copilot_session(app)
+    app.run()
+
+    _click_button_label(app, "ニュース材料を見たい")
+
+    turn = app.session_state[COPILOT_CHAT_HISTORY_STATE_KEY][-1]
+    assert not app.exception
+    assert "個別のニュース材料をまだ参照していません" in turn["answer"]
+    assert turn["executed_checks"] == ""
+    assert turn["assistant_tool_plan"] == ""
+    assert "強気材料" not in copilot_answer_detail_html(turn)
 
 
 def test_copilot_free_chat_identity_answer_stays_on_identity():
@@ -1308,7 +1491,7 @@ def test_copilot_page_renders_with_streamlit_app(monkeypatch):
     assert "ニュース材料を見たい" in button_labels
     assert "Decision Reportを作りたい" in button_labels
     assert "自由に会話する" in button_labels
-    assert "参照中の材料" in page_text
+    assert "この会話の参照状況" in page_text
 
 
 def test_copilot_page_does_not_use_streamlit_spinner_for_generation():
@@ -1367,6 +1550,49 @@ def test_copilot_page_chat_input_appends_chat_turn(monkeypatch):
     assert any(
         str(getattr(element, "label", "")) == "最新回答のコピー・保存" for element in app.expander
     )
+
+
+def test_copilot_page_explicit_news_refresh_opens_confirmation_without_symbol_lookup(
+    monkeypatch,
+):
+    monkeypatch.setenv("SMAI_DISABLE_BACKGROUND_WORKERS", "1")
+    app = AppTest.from_file("ui/app.py", default_timeout=40)
+    app.session_state["sidemenu_page"] = "copilot"
+    _reset_copilot_session(app)
+    app.run()
+
+    app.text_input[0].set_value("ニュースを更新して")
+    _click_button_label(app, "送信")
+
+    turn = app.session_state[COPILOT_CHAT_HISTORY_STATE_KEY][-1]
+    assert not app.exception
+    assert turn["answer"] == "ニュースを更新できます。内容を確認してから実行してください。"
+    assert "銘柄を特定できませんでした" not in turn["executed_checks"]
+    assert "強気材料" not in copilot_answer_detail_html(turn)
+    assert _first_confirmable_action_id(turn) == "refresh_news"
+    assert any(
+        str(getattr(button, "label", "")) == "ニュースを更新する前に確認" for button in app.button
+    )
+
+    _click_button_label(app, "ニュースを更新する前に確認")
+
+    button_labels = [str(getattr(button, "label", "")) for button in app.button]
+    page_text = "\n".join(
+        str(element.value)
+        for element in app.markdown
+        if getattr(element, "value", None) is not None
+    )
+    assert "投資レーダーのニュースを更新します" in page_text
+    assert "ニュースを更新" in button_labels
+    assert "キャンセル" in button_labels
+
+    _click_button_label(app, "キャンセル")
+
+    turn = app.session_state[COPILOT_CHAT_HISTORY_STATE_KEY][-1]
+    results = json.loads(turn["assistant_action_results"])
+    assert results[-1]["action_id"] == "refresh_news"
+    assert results[-1]["status"] == "cancelled"
+    assert 'smai-copilot-tool-plan-title">次にできること' not in copilot_answer_detail_html(turn)
 
 
 def test_copilot_page_new_conversation_clears_stale_runtime_status(monkeypatch):
@@ -1463,6 +1689,11 @@ def test_copilot_page_tool_plan_approve_returns_material_summary(monkeypatch, tm
         "ui.views.copilot._assistant_decision_report_archive_dir",
         lambda: tmp_path,
     )
+    published_archives: list[object] = []
+    monkeypatch.setattr(
+        "ui.views.copilot.publish_assistant_report_artifact_completion",
+        lambda _state, _context, archive: published_archives.append(archive),
+    )
     fetch_calls: list[dict[str, object]] = []
 
     def fake_fetch(symbol: str, **kwargs: object) -> ExternalResearchFetchResult:
@@ -1547,6 +1778,7 @@ def test_copilot_page_tool_plan_approve_returns_material_summary(monkeypatch, tm
     assert manifest["reports"][0]["tool_status"]["news_fetch"] == "success"
     updated_history = app.session_state[COPILOT_CHAT_HISTORY_STATE_KEY]
     assert updated_history[-1]["report_draft_status"] == "archived"
+    assert len(published_archives) == 1
 
 
 def test_copilot_page_tool_plan_cached_only_mentions_missing_materials(monkeypatch, tmp_path):
@@ -1554,6 +1786,10 @@ def test_copilot_page_tool_plan_cached_only_mentions_missing_materials(monkeypat
     monkeypatch.setattr(
         "ui.views.copilot._assistant_decision_report_archive_dir",
         lambda: tmp_path,
+    )
+    monkeypatch.setattr(
+        "ui.views.copilot.publish_assistant_report_artifact_completion",
+        lambda *_args: None,
     )
 
     def fail_if_called(*_args: object, **_kwargs: object) -> ExternalResearchFetchResult:
@@ -1597,6 +1833,38 @@ def test_copilot_page_tool_plan_cached_only_mentions_missing_materials(monkeypat
     assert manifest["reports"][0]["cached_only"] is True
     assert manifest["reports"][0]["tool_status"]["news_fetch"] == "skipped"
     assert manifest["reports"][0]["tool_status"]["research_fetch"] == "skipped"
+
+
+def test_copilot_default_user_disables_persistent_report_save(monkeypatch, tmp_path):
+    monkeypatch.setenv("SMAI_DISABLE_BACKGROUND_WORKERS", "1")
+    context = build_decision_report_context(
+        title="Decision Report: NVDA",
+        sections=[
+            build_report_section(
+                title="確認材料",
+                source_kind="research",
+                symbol="NVDA",
+                summary={"summary": "確認済み資料を整理しました。"},
+            )
+        ],
+        created_at=datetime(2026, 8, 3, 10, 0, tzinfo=UTC),
+    )
+    app = AppTest.from_file("ui/app.py", default_timeout=40)
+    app.session_state["sidemenu_page"] = "copilot"
+    app.session_state["smai_current_user_id"] = "default"
+    app.session_state[COPILOT_PENDING_DECISION_REPORT_DRAFT_STATE_KEY] = {
+        "turn_id": "turn-default",
+        "markdown": "# NVDA\n\n確認材料を整理しました。\n",
+        "context": context.model_dump_json(),
+        "status": "draft_ready",
+    }
+
+    app.run()
+
+    save_buttons = [button for button in app.button if button.label == "下書きを保存"]
+    assert len(save_buttons) == 1
+    assert save_buttons[0].disabled is True
+    assert not (tmp_path / "decision_reports").exists()
 
 
 def test_approved_external_fetch_failure_becomes_failed_tool_results(monkeypatch):

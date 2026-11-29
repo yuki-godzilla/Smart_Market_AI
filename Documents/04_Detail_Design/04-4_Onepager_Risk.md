@@ -45,7 +45,7 @@ class RiskDecision(StrictBaseModel):
     decision_id: str
     status: Literal["ALLOW", "BLOCK", "REVIEW"]
     breaches: list[str]
-    evaluated_rules_version: str = "risk-mvp-v1"
+    evaluated_rules_version: str = "risk-mvp-v2"
 ```
 
 Input:
@@ -56,6 +56,8 @@ Input:
 ## 4) Algorithms & Rules
 
 Implemented rule codes:
+
+金額条件と集中度は基準日（UTC日末）以前の為替で円換算して評価する。同じ銘柄の複数の取引候補は銘柄単位で合算する。外貨の為替が取得できない場合は取得エラーを返す。リバランス経由では保有評価、提案数量、リスク判定が同じ為替を参照する。
 
 | Rule | Condition | Status impact |
 |---|---|---|

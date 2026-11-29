@@ -35,6 +35,17 @@ from ui.app import (
     risk_breach_display_rows,
     risk_breach_message,
 )
+from ui.content.common_texts import (
+    DECISION_REPORT_DOWNLOAD_GUIDE,
+    DECISION_REPORT_JSON_DOWNLOAD_HELP,
+    DECISION_REPORT_JSON_DOWNLOAD_LABEL,
+    DECISION_REPORT_MANIFEST_DOWNLOAD_HELP,
+    DECISION_REPORT_MANIFEST_DOWNLOAD_LABEL,
+    DECISION_REPORT_MARKDOWN_DOWNLOAD_HELP,
+    DECISION_REPORT_MARKDOWN_DOWNLOAD_LABEL,
+    DECISION_REPORT_ZIP_DOWNLOAD_HELP,
+    DECISION_REPORT_ZIP_DOWNLOAD_LABEL,
+)
 from ui.rebalance_app import (
     DEFAULT_ACCOUNT_ID,
     DEFAULT_AS_OF,
@@ -193,7 +204,7 @@ def test_load_rebalance_samples_from_json_files():
 
     assert list(samples) == ["Default rebalance", "No trades"]
     assert samples["Default rebalance"].cash_jpy == Decimal("29000")
-    assert samples["Default rebalance"].description.startswith("AAPL の配分見直し候補")
+    assert samples["Default rebalance"].description.startswith("AAPL の売買案")
     assert samples["No trades"].cash_jpy == Decimal("0")
 
 
@@ -407,6 +418,8 @@ def test_build_market_data_preview_returns_mock_rows(monkeypatch):
     )
 
     assert preview.status == "OK"
+    assert preview.forecast_horizon_days == 1
+    assert "自動選択" in preview.forecast_horizon_summary
     assert preview.quote_rows[0]["symbol"] == "AAPL"
     assert preview.quote_rows[0]["last"] == "175"
     assert preview.ohlcv_rows == [
@@ -808,9 +821,17 @@ def test_advanced_forecast_consensus_rows_use_selected_common_horizon():
     assert consensus_rows[0]["horizon_days"] == "10"
     assert consensus_rows[0]["model_count"] == "4"
     assert consensus_rows[0]["predicted_return"]
+    assert consensus_rows[0]["direction_predicted_return"]
     assert consensus_rows[0]["forecast_close"]
     assert consensus_rows[0]["direction_agreement_score"]
     assert consensus_rows[0]["confidence"] in {"low", "medium", "high"}
+    assert consensus_rows[0]["center_confidence"] in {"low", "medium", "high"}
+    assert consensus_rows[0]["direction_confidence"] in {"low", "medium", "high"}
+    assert consensus_rows[0]["confidence_policy_version"] == "role_separated_confidence_v1"
+    assert consensus_rows[0]["selection_policy_version"] == "horizon_validation_router_v1"
+    assert consensus_rows[0]["center_models"]
+    assert consensus_rows[0]["direction_models"]
+    assert consensus_rows[0]["model_weights"]
 
 
 def test_forecast_chart_rows_include_advanced_consensus_series():
@@ -1432,7 +1453,7 @@ def test_rebalance_cockpit_helpers_translate_flow_and_risk_breaches():
     assert rebalance_flow_rows(summary) == [
         {"step": "現在", "value": "58076 JPY"},
         {"step": "目標", "value": "目標配分"},
-        {"step": "見直し候補", "value": "2件"},
+        {"step": "売買案", "value": "2件"},
         {"step": "リスク判定", "value": "見直し優先"},
     ]
     assert risk_breach_message("R5:min_dividend_yield:AAPL") == (
@@ -1490,19 +1511,19 @@ def test_build_rebalance_decision_report_context_uses_phase19_schema():
     manifest = rebalance_decision_report_manifest_download(context)
     archive = rebalance_decision_report_zip_download(context)
 
-    assert context.title == "投資判断レポート - リバランス acct-1"
+    assert context.title == "確認レポート - リバランス acct-1"
     assert [section.title for section in context.sections] == [
         "リバランス概要",
         "現在保有",
         "目標配分",
-        "配分差分",
-        "配分見直し候補",
+        "現在配分と目標配分",
+        "売買案",
         "リスク制約違反",
         "確認ポイント",
     ]
     assert context.sections[0].summary["risk_status"] == "BLOCK"
     assert context.sections[0].summary["positions"] == "1"
-    assert "売買推奨ではありません" in markdown
+    assert "注文は実行しません" in markdown
     assert "リスク判定は BLOCK" in markdown
     assert '"rebalance"' in payload
     assert '"decision_report.md"' in manifest
@@ -1534,24 +1555,18 @@ def test_rebalance_decision_report_downloads_explain_export_roles(monkeypatch):
 
     _render_rebalance_decision_report(result, request)
 
-    assert any("売買指示ではありません" in info for info in infos)
-    assert any(
-        "あとから見返すための確認メモです" in caption for caption in captions
-    )
-    assert (
-        "Markdownは読む用、JSONは再現用、manifestは同梱内容の確認用、ZIPは一式保存用です。"
-        in captions
-    )
+    assert infos == ["現在配分、目標配分、売買案、リスクをまとめた保存用メモです。"]
+    assert DECISION_REPORT_DOWNLOAD_GUIDE in captions
     assert [label for label, _ in button_calls] == [
-        "Markdown（読む用）をダウンロード",
-        "JSON（再現用）をダウンロード",
-        "manifest（内容確認）をダウンロード",
-        "一式ZIP（保存用）をダウンロード",
+        DECISION_REPORT_MARKDOWN_DOWNLOAD_LABEL,
+        DECISION_REPORT_JSON_DOWNLOAD_LABEL,
+        DECISION_REPORT_MANIFEST_DOWNLOAD_LABEL,
+        DECISION_REPORT_ZIP_DOWNLOAD_LABEL,
     ]
-    assert "人が読むため" in str(button_calls[0][1]["help"])
-    assert "再現確認" in str(button_calls[1][1]["help"])
-    assert "ファイル" in str(button_calls[2][1]["help"])
-    assert "保存用パッケージ" in str(button_calls[3][1]["help"])
+    assert button_calls[0][1]["help"] == DECISION_REPORT_MARKDOWN_DOWNLOAD_HELP
+    assert button_calls[1][1]["help"] == DECISION_REPORT_JSON_DOWNLOAD_HELP
+    assert button_calls[2][1]["help"] == DECISION_REPORT_MANIFEST_DOWNLOAD_HELP
+    assert button_calls[3][1]["help"] == DECISION_REPORT_ZIP_DOWNLOAD_HELP
 
 
 def test_rebalance_result_from_state_returns_stored_result(monkeypatch):
@@ -1609,10 +1624,10 @@ def test_result_markdown_report_download_summarizes_result():
     assert "| 銘柄コード | 数量 | 通貨 | 現在値 | 為替レート(円) | 評価額(円) |" in payload
     assert "## 目標配分" in payload
     assert "| 銘柄コード | 通貨 | 目標比率 |" in payload
-    assert "## 配分比較" in payload
+    assert "## 現在配分と目標配分" in payload
     assert "| 銘柄コード | 現在比率 | 目標比率 | 差分 |" in payload
-    assert "## 配分見直し候補" in payload
-    assert "| AAPL (Apple Inc.) | BUY |" in payload
+    assert "## 売買案" in payload
+    assert "| AAPL (Apple Inc.) | 買い |" in payload
     assert "- R5:min_dividend_yield:AAPL" in payload
 
 

@@ -1,8 +1,60 @@
+from datetime import UTC, date, datetime, time
+
 from fastapi.testclient import TestClient
 
 from backend.app.main import app
+from backend.core.data_contracts import FxRate
+from backend.marketdata import DataAccess
 
 client = TestClient(app)
+
+
+def test_rebalance_shares_historical_fx_for_valuation_quantity_and_risk(monkeypatch):
+    calls = []
+
+    async def get_fx_rates(self, pairs, at=None, method="spot"):
+        calls.append((pairs, at))
+        return [
+            FxRate(pair="USDJPY", rate="100", ts=datetime(2026, 4, 9, 12, tzinfo=UTC)),
+            FxRate(pair="USDJPY", rate="150", ts=datetime(2026, 4, 10, 12, tzinfo=UTC)),
+        ]
+
+    monkeypatch.setattr(DataAccess, "get_fx_rates", get_fx_rates)
+    response = client.post(
+        "/portfolio/rebalance-check",
+        json={
+            "account_id": "fixture",
+            "as_of": "2026-04-09",
+            "positions": [{"symbol": "AAPL", "qty": "10", "avg_price": "175", "currency": "USD"}],
+            "targets": [{"symbol": "AAPL", "currency": "USD", "target_weight": "1"}],
+            "cash_jpy": "17500",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["proposal"]["current"]["total_value_jpy"] == "192500.00"
+    assert body["proposal"]["trades"][0]["qty"] == "1.0000"
+    assert body["risk_decision"]["evaluated_rules_version"] == "risk-mvp-v2"
+    assert calls == [(["USDJPY"], datetime.combine(date(2026, 4, 9), time.max, tzinfo=UTC))]
+
+
+def test_rebalance_reports_missing_as_of_fx_when_only_a_future_rate_exists(monkeypatch):
+    async def get_fx_rates(self, pairs, at=None, method="spot"):
+        return [FxRate(pair="USDJPY", rate="150", ts=datetime(2026, 4, 10, 12, tzinfo=UTC))]
+
+    monkeypatch.setattr(DataAccess, "get_fx_rates", get_fx_rates)
+    response = client.post(
+        "/portfolio/rebalance-check",
+        json={
+            "account_id": "fixture",
+            "as_of": "2026-04-09",
+            "positions": [{"symbol": "AAPL", "qty": "10", "avg_price": "175", "currency": "USD"}],
+        },
+    )
+
+    assert response.status_code == 502
+    assert response.json()["details"] == {"pair": "USDJPY", "as_of": "2026-04-09"}
 
 
 def test_rebalance_check_api_returns_proposal_and_risk_decision():

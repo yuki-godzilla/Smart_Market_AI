@@ -14,8 +14,22 @@ $logDir = Join-Path $projectRoot "logs\server_ops"
 $logPath = Join-Path $logDir "watch_server.log"
 $maintenanceLogPath = Join-Path $logDir "maintenance.log"
 $supervisorStopRequestPath = Join-Path $projectRoot "data\ops\server_ops\streamlit.stop"
+if ([string]::IsNullOrWhiteSpace($env:SMAI_CONFIG_FILE)) {
+    $env:SMAI_CONFIG_FILE = Join-Path $projectRoot "config\server.yaml"
+}
 
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+
+if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+    Write-Error "SMAI Python environment was not found: $python"
+    exit 1
+}
+$network = & $python -m backend.server_ops.network --emit-json | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or $null -eq $network) {
+    Write-Error "SMAI network settings could not be resolved. Watcher was not started."
+    exit 1
+}
+$mainPort = [int]$network.port
 
 function Write-WatchLog {
     param([string]$Message)
@@ -29,15 +43,18 @@ function Write-MaintenanceLog {
     Add-Content -LiteralPath $maintenanceLogPath -Value $line -Encoding UTF8
 }
 
-function Test-SmaiListener {
-    $connection = Get-NetTCPConnection -LocalPort 8501 -State Listen -ErrorAction SilentlyContinue |
+function Get-SmaiListenerState {
+    $connection = Get-NetTCPConnection -LocalPort $mainPort -State Listen -ErrorAction SilentlyContinue |
         Select-Object -First 1
-    if ($null -eq $connection) { return $false }
+    if ($null -eq $connection) { return "down" }
     $process = Get-CimInstance Win32_Process `
         -Filter ("ProcessId=" + $connection.OwningProcess) `
         -ErrorAction SilentlyContinue
-    if ($null -eq $process) { return $false }
-    return ([string]$process.CommandLine -match "(?i)streamlit.+ui[\\/]+app\.py")
+    if ($null -eq $process) { return "unknown" }
+    $commandLine = [string]$process.CommandLine
+    if ([string]::IsNullOrWhiteSpace($commandLine)) { return "unknown" }
+    if ($commandLine -match "(?i)streamlit.+ui[\\/]+app\.py") { return "healthy" }
+    return "unknown"
 }
 
 function Start-SmaiRecovery {
@@ -45,19 +62,19 @@ function Start-SmaiRecovery {
     $powershell = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
     Start-Process `
         -FilePath $powershell `
-        -ArgumentList @("-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", ('"{0}"' -f $startScript)) `
+        -ArgumentList @("-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", ('"{0}"' -f $startScript)) `
         -WorkingDirectory $projectRoot `
         -WindowStyle Hidden
     Start-Sleep -Seconds 20
-    if (Test-SmaiListener) {
+    if ((Get-SmaiListenerState) -eq "healthy") {
         Write-WatchLog "[OK] SMAI recovery succeeded."
     } else {
-        Write-WatchLog "[ERROR] SMAI recovery did not open TCP 8501."
+        Write-WatchLog "[ERROR] SMAI recovery did not open TCP $mainPort."
     }
 }
 
 function Restart-SmaiService {
-    $connection = Get-NetTCPConnection -LocalPort 8501 -State Listen -ErrorAction SilentlyContinue |
+    $connection = Get-NetTCPConnection -LocalPort $mainPort -State Listen -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if ($null -eq $connection) {
         Write-WatchLog "[INFO] SMAI listener already stopped before maintenance restart."
@@ -66,7 +83,12 @@ function Restart-SmaiService {
             -Filter ("ProcessId=" + $connection.OwningProcess) `
             -ErrorAction SilentlyContinue
         if ($null -eq $process -or [string]$process.CommandLine -notmatch "(?i)streamlit.+ui[\\/]+app\.py") {
-            throw "TCP 8501 listener is not the expected SMAI Streamlit process."
+            throw "TCP $mainPort listener is not the expected SMAI Streamlit process."
+        }
+        & $python -m backend.server_ops.maintenance request-stop `
+            --mode maintenance_restart --requested-by watcher --reason-code maintenance_due
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not record the maintenance restart intent."
         }
         New-Item -ItemType Directory -Path (Split-Path $supervisorStopRequestPath) -Force |
             Out-Null
@@ -76,6 +98,7 @@ function Restart-SmaiService {
             Stop-Process -Id $connection.OwningProcess -Force -ErrorAction Stop
         } catch {
             Remove-Item -LiteralPath $supervisorStopRequestPath -Force -ErrorAction SilentlyContinue
+            & $python -m backend.server_ops.maintenance mark-intent --status unknown
             throw
         }
         Write-WatchLog "[INFO] Stopped SMAI Streamlit PID $($connection.OwningProcess)."
@@ -130,10 +153,6 @@ function Invoke-MaintenanceCheck {
     Restart-SmaiService
 }
 
-if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
-    Write-WatchLog "[ERROR] Python virtual environment was not found: $python"
-    exit 1
-}
 if (-not (Test-Path -LiteralPath $startScript -PathType Leaf)) {
     Write-WatchLog "[ERROR] Hidden SMAI runtime launcher was not found: $startScript"
     exit 1
@@ -142,11 +161,19 @@ if (-not (Test-Path -LiteralPath $startScript -PathType Leaf)) {
 Write-WatchLog "[START] SMAI server watcher started (interval=${IntervalMinutes}m)."
 do {
     try {
-        if (Test-SmaiListener) {
-            Write-WatchLog "[OK] Streamlit process and TCP 8501 listener are healthy."
+        $listenerState = Get-SmaiListenerState
+        if ($listenerState -eq "healthy") {
+            Write-WatchLog "[OK] Streamlit process and TCP $mainPort listener are healthy."
             Invoke-MaintenanceCheck
+        } elseif ($listenerState -eq "down") {
+            & $python -m backend.server_ops.maintenance recovery-allowed
+            if (-not $NoRestart -and $LASTEXITCODE -eq 0) {
+                Start-SmaiRecovery
+            } else {
+                Write-WatchLog "[INFO] SMAI recovery deferred by service intent or -NoRestart."
+            }
         } else {
-            Start-SmaiRecovery
+            Write-WatchLog "[WARN] TCP $mainPort listener ownership could not be verified. Recovery skipped."
         }
     } catch {
         Write-WatchLog ("[ERROR] Watch cycle failed: " + $_.Exception.Message)

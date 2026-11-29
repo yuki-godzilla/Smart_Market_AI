@@ -13,7 +13,8 @@ concurrency:
 
 jobs:
   build-test:
-    runs-on: ubuntu-latest
+    # Keep the runner on a release supported by the pinned Playwright.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     strategy:
@@ -53,12 +54,15 @@ jobs:
       - name: Mypy (type check)
         run: mypy .
 
+      - name: Architecture baseline
+        run: python tools/audit_python_architecture.py --baseline config/architecture_baseline.json
+
       - name: Pytest (unit tests)
         run: |
           pytest -q --maxfail=1 --disable-warnings --cov --cov-report=xml
         env:
-          # もしHTTPアクセス等のテストが将来入るならタイムゾーンなどもここで固定可
           PYTHONPATH: ${{ env.PYTHONPATH }}
+          SMAI_DISABLE_BACKGROUND_WORKERS: "1"
 
       # （任意）カバレッジを成果物として保存
       - name: Upload coverage.xml
@@ -66,3 +70,37 @@ jobs:
         with:
           name: coverage-${{ matrix.python-version }}
           path: coverage.xml
+
+      - name: AI Gateway tests
+        working-directory: smai-ai-gateway
+        run: python -m pytest -q
+
+      - name: Notification Gateway tests
+        working-directory: smai-notification-gateway
+        run: python -m pytest -q
+
+      - name: Install Chromium for browser smoke
+        run: python -m playwright install --with-deps chromium
+
+      - name: Browser smoke with mock data
+        timeout-minutes: 6
+        env:
+          SMAI_CONFIG_FILE: tests/fixtures/config/local.yaml
+          SMAI_DISABLE_BACKGROUND_WORKERS: "1"
+          SMAI_ASSISTANT_GATEWAY_AUTOSTART: "0"
+          SMAI_USER_CONFIG_DIR: ${{ runner.temp }}/smai-browser/users
+          SMAI_CACHE_DIR: ${{ runner.temp }}/smai-browser/cache
+          SMAI_RUN_UI_USER_PATH_SMOKE: "1"
+          SMAI_STREAMLIT_URL: http://127.0.0.1:8503
+        run: |
+          python -m streamlit run ui/app.py --server.address 127.0.0.1 \
+            --server.port 8503 --server.headless true --browser.gatherUsageStats false \
+            > "$RUNNER_TEMP/smai-streamlit.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 30 --retry-connrefused --retry-delay 1 \
+            "$SMAI_STREAMLIT_URL/_stcore/health"
+          if ! python -m pytest -x -q tests/ui/test_ui_user_paths_smoke.py; then
+            tail -n 100 "$RUNNER_TEMP/smai-streamlit.log"
+            exit 1
+          fi

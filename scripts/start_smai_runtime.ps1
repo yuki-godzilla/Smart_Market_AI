@@ -38,8 +38,13 @@ try {
     Write-RuntimeLog "START SmartMarketAI Runtime. profile=$($env:SMAI_PERFORMANCE_PROFILE)"
     Write-RuntimeLog "[SMAI] Normal access: $($network.normal_access_url)"
     Write-RuntimeLog "[SMAI] Server-local check: $($network.local_access_url)"
-    & $python -m backend.server_ops.launcher --browser-address localhost --maintenance-startup --resilient *>> $runtimeLog
-    $exitCode = $LASTEXITCODE
+    $exitCode = & {
+        # Windows PowerShell reports redirected native stderr as errors.
+        $ErrorActionPreference = "Continue"
+        & $python -m backend.server_ops.launcher --browser-address localhost --maintenance-startup --resilient 2>&1 |
+            Add-Content -LiteralPath $runtimeLog -Encoding UTF8 -ErrorAction Stop
+        $LASTEXITCODE
+    }
     if ($exitCode -eq 10) {
         Write-RuntimeLog "REUSE Existing SMAI runtime is already healthy."
         exit 0

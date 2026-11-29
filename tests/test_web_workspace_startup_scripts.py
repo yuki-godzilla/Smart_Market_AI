@@ -17,6 +17,10 @@ def test_runtime_launcher_is_powershell_first_and_file_logged() -> None:
     assert "--browser-address localhost" in runtime
     assert "normal_access_url" in runtime
     assert "runtime.log" in runtime
+    assert "$exitCode = & {" in runtime
+    assert '$ErrorActionPreference = "Continue"' in runtime
+    assert "2>&1 |\n            Add-Content -LiteralPath $runtimeLog -Encoding UTF8" in runtime
+    assert "        $LASTEXITCODE\n    }" in runtime
     assert "start_smai_server.bat" not in runtime
     assert "cmd.exe" not in runtime.casefold()
 

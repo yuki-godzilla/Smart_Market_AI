@@ -80,9 +80,8 @@ def test_logon_recovery_can_write_the_log_while_runtime_is_active(tmp_path: Path
         str(runtime),
     ]
     env = {**os.environ, "PYTHONPATH": str(tmp_path), "SMAI_TEST_RUNTIME_REUSE": "0"}
-    launch = subprocess.Popen(
-        command, env=env, cwd=tmp_path, creationflags=subprocess.CREATE_NO_WINDOW
-    )
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    launch = subprocess.Popen(command, env=env, cwd=tmp_path, creationflags=creation_flags)
     try:
         deadline = time.monotonic() + 10
         while not (tmp_path / "launcher-started").exists():
@@ -94,7 +93,7 @@ def test_logon_recovery_can_write_the_log_while_runtime_is_active(tmp_path: Path
             cwd=tmp_path,
             capture_output=True,
             timeout=12,
-            creationflags=subprocess.CREATE_NO_WINDOW,
+            creationflags=creation_flags,
         )
         assert recovery.returncode == 0, recovery.stderr.decode(errors="replace")
         assert launch.poll() is None

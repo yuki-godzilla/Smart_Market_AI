@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-from datetime import time
+from datetime import date, datetime, time
 from typing import cast
 
 import streamlit as st
+from zoneinfo import ZoneInfo
 
+from backend.notifications.market_calendar import MarketCalendar, load_market_calendar
+from backend.notifications.market_session import JP_EQUITY, US_EQUITY
 from backend.notifications.notification_client import NotificationSeverity
 from backend.notifications.scheduler import (
     NotificationScheduleRepository,
@@ -40,6 +43,30 @@ CATEGORY_LABELS = {
     "SMAI_INSIGHT": "SMAI分析",
     "SYSTEM": "システム",
 }
+
+
+def _calendar_notice(calendar: MarketCalendar | None, *, as_of: date) -> str | None:
+    coverage = []
+    for market in (JP_EQUITY, US_EQUITY):
+        profile = calendar.profiles.get(market.profile_id) if calendar is not None else None
+        if profile is None or not profile.coverage.start <= as_of <= profile.coverage.end:
+            return "日米の取引日カレンダーを確認してください。対象市場の値動き通知を停止します。"
+        coverage.append(profile.coverage.end)
+    through = min(coverage)
+    if (through - as_of).days <= 45:
+        return (
+            f"取引日カレンダーは {through:%Y/%m/%d} までです。値動き通知の継続には更新が必要です。"
+        )
+    return None
+
+
+def _render_schedule_heading() -> None:
+    st.subheader("4. スケジュール")
+    notice = _calendar_notice(
+        load_market_calendar(), as_of=datetime.now(ZoneInfo("Asia/Tokyo")).date()
+    )
+    if notice:
+        st.warning(notice)
 
 
 def render_notification_preferences(
@@ -142,7 +169,7 @@ def render_notification_preferences(
         )
 
     with st.container(border=True):
-        st.subheader("4. スケジュール")
+        _render_schedule_heading()
         schedule_enabled = st.checkbox(
             "定時通知を有効にする",
             value=schedule.enabled,

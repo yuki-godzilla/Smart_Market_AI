@@ -10,6 +10,18 @@ WARN_TEXT = "要確認"
 CAUTION_TEXT = "注意"
 NO_SYMBOL_CANDIDATE_LABEL = "条件に合う候補なし"
 
+MAIN_APPLICATION_ACCESS_URL_LABEL = "SMAI接続URL"
+MAIN_APPLICATION_ACCESS_URL_HELP = (
+    "このURLはLAN内・外出先で共通です。接続する端末でTailscaleを起動してください。"
+)
+MAIN_APPLICATION_MAGICDNS_HELP = (
+    "MagicDNSは、Tailscale上のサーバーPCをIPアドレスではなく端末名で接続する機能です。"
+)
+MAIN_APPLICATION_URL_UNAVAILABLE_TEXT = (
+    "SMAI接続URLを表示できません。"
+    "Tailscaleの起動状態とMagicDNSホスト名の設定を確認してください。"
+)
+
 MARKET_DATA_PERIOD_CUSTOM = "custom"
 MARKET_DATA_PERIOD_PRESETS = {
     MARKET_DATA_PERIOD_CUSTOM: "カスタム",
@@ -23,15 +35,15 @@ MARKET_DATA_PERIOD_PRESETS = {
     "long_5y": "長期: 5年",
 }
 MARKET_DATA_PERIOD_HELP_TEXT = {
-    MARKET_DATA_PERIOD_CUSTOM: "検証したい決算日、急落日、投資開始想定日に合わせて任意の期間を設定します。",
-    "short_1w": "決算・ニュース・急変後の短期反応を確認します。ノイズが大きいため、売買判断の主根拠にはしません。",
-    "short_1m": "直近の需給変化やモメンタムの継続性を確認します。短期材料の賞味期限を見る補助期間です。",
-    "medium_3m": "四半期決算や業績修正後の評価変化を確認します。短期ノイズと中期トレンドの切り分けに使います。",
-    "medium_6m": "半期程度のトレンド、押し目、下落耐性を確認します。投資テーマが市場に織り込まれているかを見ます。",
-    "ytd": "年初来の市場環境に対する相対感を確認します。同じ年の地合いの中で強弱を比べる時に使います。",
-    "long_1y": "直近1年の業績期待、相場循環、リスク耐性を確認します。初期レビューの基準期間として使いやすい設定です。",
-    "long_3y": "複数決算期をまたぐ成長持続性と景気感応度を確認します。一時的な上振れや下振れをならして見ます。",
-    "long_5y": "長期の構造変化、最大下落、回復力を確認します。長期保有の候補では必ず確認したい期間です。",
+    MARKET_DATA_PERIOD_CUSTOM: "見たい期間を自由に指定します。",
+    "short_1w": "決算・ニュース後の短期反応を見る期間です。",
+    "short_1m": "直近の勢いと需給の変化を見ます。",
+    "medium_3m": "決算後の評価変化とトレンドを見ます。",
+    "medium_6m": "半期のトレンドと下落局面を見ます。",
+    "ytd": "年初来の相場で強さを比べます。",
+    "long_1y": "直近1年のトレンドと業績期待を見ます。",
+    "long_3y": "複数の決算期をまたぐ成長と景気感応度を見ます。",
+    "long_5y": "長期の変化、下落幅、回復力を見ます。",
 }
 
 FORECAST_ACTUAL_LABEL = "実績価格"
@@ -40,24 +52,16 @@ MARKET_DATA_MODE_LABELS = {
     "ranking": "銘柄ランキング",
 }
 
-DECISION_SUPPORT_DISCLAIMER = (
-    "SMAIの表示は投資判断を補助する確認材料であり、売買を推奨するものではありません。"
-)
-DECISION_REPORT_SUPPORT_MESSAGE = (
-    "このレポートは、あとから見返すための確認メモです。"
-    "価格・予測・根拠資料・注意点を整理しています。"
-    "最終判断は、最新情報を確認したうえで行ってください。"
-)
+DECISION_SUPPORT_DISCLAIMER = "個人用の分析メモです。スコア・予測・根拠を比べて使います。"
+DECISION_REPORT_SUPPORT_MESSAGE = "価格・予測・根拠・注意点をまとめた保存用メモです。"
 DECISION_REPORT_DOWNLOAD_GUIDE = (
-    "Markdownは読む用、JSONは再現用、manifestは同梱内容の確認用、ZIPは一式保存用です。"
+    "通常はMarkdown、まとめて残すならZIP。JSONとmanifestは再現確認用です。"
 )
-DECISION_REPORT_MARKDOWN_DOWNLOAD_LABEL = "Markdown（読む用）をダウンロード"
-DECISION_REPORT_JSON_DOWNLOAD_LABEL = "JSON（再現用）をダウンロード"
-DECISION_REPORT_MANIFEST_DOWNLOAD_LABEL = "manifest（内容確認）をダウンロード"
-DECISION_REPORT_ZIP_DOWNLOAD_LABEL = "一式ZIP（保存用）をダウンロード"
-DECISION_REPORT_MARKDOWN_DOWNLOAD_HELP = (
-    "人が読むためのMarkdown形式です。判断材料、根拠、不確実性、確認ポイントを見返す用途に使います。"
-)
+DECISION_REPORT_MARKDOWN_DOWNLOAD_LABEL = "Markdownを保存"
+DECISION_REPORT_JSON_DOWNLOAD_LABEL = "JSONを保存"
+DECISION_REPORT_MANIFEST_DOWNLOAD_LABEL = "manifestを保存"
+DECISION_REPORT_ZIP_DOWNLOAD_LABEL = "一式ZIPを保存"
+DECISION_REPORT_MARKDOWN_DOWNLOAD_HELP = "読み返し用です。判断材料と根拠をまとめています。"
 DECISION_REPORT_JSON_DOWNLOAD_HELP = (
     "画面表示やレポート生成に使った構造化contextです。再現確認や後続処理に使います。"
 )
@@ -170,13 +174,13 @@ COMMON_COLUMN_LABELS = {
     "target_weight": "目標比率",
     "current_weight": "現在比率",
     "drift": "差分",
-    "side": "見直し方向",
+    "side": "売買",
     "price_hint": "参考価格",
     "breach": "確認事項",
     "account_id": "口座ID",
     "cash_jpy": "現金(円)",
     "total_value_jpy": "現在資産(円)",
-    "trade_count": "見直し候補数",
+    "trade_count": "売買案数",
     "risk_status": "リスク判定",
     "adapter_protocol": "接続方式",
     "implemented": "実装状況",
@@ -201,8 +205,15 @@ EMPTY_STATE_MESSAGES = {
     "current_positions": "現在の保有データはまだありません。",
     "target_allocations": "目標配分はまだありません。",
     "allocation_comparison": "配分比較に表示できるデータがありません。",
-    "rebalance_candidates": "配分見直し候補はありません。",
+    "rebalance_candidates": "売買案はありません。",
     "detail_rows": "表示できる詳細データはまだありません。",
+}
+
+COMMON_VALUE_LABELS = {
+    "side": {
+        "BUY": "買い",
+        "SELL": "売り",
+    },
 }
 
 
@@ -210,8 +221,15 @@ def user_facing_column_label(column: str) -> str:
     return COMMON_COLUMN_LABELS.get(column, column)
 
 
+def user_facing_table_value(column: str, value: object) -> object:
+    return COMMON_VALUE_LABELS.get(column, {}).get(str(value), value)
+
+
 def user_facing_table_rows(rows: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
     return [
-        {user_facing_column_label(str(column)): value for column, value in row.items()}
+        {
+            user_facing_column_label(str(column)): user_facing_table_value(str(column), value)
+            for column, value in row.items()
+        }
         for row in rows
     ]

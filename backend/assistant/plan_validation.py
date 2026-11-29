@@ -26,6 +26,14 @@ _BANNED_ADVICE_TERMS = (
     "hold this",
     "guaranteed profit",
     "guaranteed return",
+    "購入推奨",
+    "保有推奨",
+    "買ってください",
+    "売ってください",
+    "今すぐ買",
+    "今すぐ売",
+    "買い時です",
+    "売り時です",
 )
 _BANNED_EXECUTION_TERMS = (
     "broker",
@@ -64,9 +72,12 @@ def validate_assistant_tool_plan(
             plan.user_intent,
             plan.overall_summary,
             plan.safety_note,
+            *plan.missing_materials,
+            *plan.warnings,
             *(step.title for step in plan.steps),
             *(step.summary for step in plan.steps),
             *(step.reason for step in plan.steps),
+            *(step.disabled_reason or "" for step in plan.steps),
         ]
     ).lower()
     if any(term.lower() in text_blob for term in _BANNED_ADVICE_TERMS):
@@ -91,7 +102,7 @@ def validate_assistant_tool_plan(
             errors.append(f"disabled action cannot be ready: {step.action_id}")
         if not action.enabled and not step.disabled_reason:
             warnings.append(f"disabled action has no disabled_reason: {step.action_id}")
-        if step.action_id in {"create_ranking", "refresh_news"} and step.status == "ready":
+        if step.action_id == "create_ranking" and step.status == "ready":
             errors.append(f"{step.action_id} is not connected for ready execution")
 
     return AssistantPlanValidationResult(valid=not errors, errors=errors, warnings=warnings)
@@ -118,6 +129,8 @@ def validate_assistant_guided_workflow(
             *(step.title for step in workflow.steps),
             *(step.summary for step in workflow.steps),
             *(step.followup_hint or "" for step in workflow.steps),
+            *(step.disabled_reason or "" for step in workflow.steps),
+            *(step.result_summary or "" for step in workflow.steps),
         ]
     ).lower()
     if any(term.lower() in text_blob for term in _BANNED_ADVICE_TERMS):
@@ -145,11 +158,6 @@ def validate_assistant_guided_workflow(
             "waiting_confirmation",
         }:
             errors.append("create_ranking is not connected for guided workflow")
-        if step.action_id == "refresh_news" and step.status in {
-            "ready",
-            "waiting_confirmation",
-        }:
-            errors.append("refresh_news is not connected for guided workflow")
         if not action.enabled and step.status == "ready":
             errors.append(f"disabled workflow action cannot be ready: {step.action_id}")
         if not action.enabled and not step.disabled_reason:

@@ -21,19 +21,30 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 }
 
 $env:SMAI_PERFORMANCE_PROFILE = if ($env:SMAI_PERFORMANCE_PROFILE) { $env:SMAI_PERFORMANCE_PROFILE } else { "workstation" }
-$env:SMAI_ASSISTANT_GATEWAY_AUTOSTART = "1"
+if ([string]::IsNullOrWhiteSpace($env:SMAI_ASSISTANT_GATEWAY_AUTOSTART)) {
+    $env:SMAI_ASSISTANT_GATEWAY_AUTOSTART = "1"
+}
+if ([string]::IsNullOrWhiteSpace($env:SMAI_CONFIG_FILE)) {
+    $env:SMAI_CONFIG_FILE = Join-Path $projectRoot "config\server.yaml"
+}
 
-$lanIp = Get-NetIPConfiguration -ErrorAction SilentlyContinue |
-    Where-Object { $_.IPv4DefaultGateway -ne $null -and $_.IPv4Address -ne $null } |
-    Select-Object -First 1 -ExpandProperty IPv4Address |
-    Select-Object -ExpandProperty IPAddress
-if (-not $lanIp) { $lanIp = "localhost" }
-
-Write-RuntimeLog "START SmartMarketAI Runtime. browser-address=$lanIp profile=$($env:SMAI_PERFORMANCE_PROFILE)"
 Push-Location $projectRoot
 try {
-    & $python -m backend.server_ops.launcher --browser-address $lanIp --maintenance-startup --resilient *>> $runtimeLog
-    $exitCode = $LASTEXITCODE
+    $network = & $python -m backend.server_ops.network --emit-json | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $null -eq $network) {
+        Write-RuntimeLog "ERROR SMAI network settings could not be resolved."
+        exit 2
+    }
+    Write-RuntimeLog "START SmartMarketAI Runtime. profile=$($env:SMAI_PERFORMANCE_PROFILE)"
+    Write-RuntimeLog "[SMAI] Normal access: $($network.normal_access_url)"
+    Write-RuntimeLog "[SMAI] Server-local check: $($network.local_access_url)"
+    $exitCode = & {
+        # Windows PowerShell reports redirected native stderr as errors.
+        $ErrorActionPreference = "Continue"
+        & $python -m backend.server_ops.launcher --browser-address localhost --maintenance-startup --resilient 2>&1 |
+            Add-Content -LiteralPath $runtimeLog -Encoding UTF8 -ErrorAction Stop
+        $LASTEXITCODE
+    }
     if ($exitCode -eq 10) {
         Write-RuntimeLog "REUSE Existing SMAI runtime is already healthy."
         exit 0

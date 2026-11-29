@@ -31,6 +31,7 @@ from backend.forecast import (
     ForecastModel,
     advanced_forecast_adapter_specs,
     available_forecast_models,
+    determine_forecast_horizon,
     evaluate_advanced_forecast,
     evaluate_models,
     summarize_advanced_forecast_evaluations,
@@ -60,7 +61,7 @@ from backend.reporting import (
 )
 from backend.scoring import InvestmentScore, InvestmentScoringService
 from backend.screening import ScreeningScore, ScreeningService
-from ui.content.common_texts import user_facing_column_label
+from ui.content.common_texts import user_facing_column_label, user_facing_table_value
 from ui.symbol_universe import (
     symbol_name as _symbol_name_from_csv,
 )
@@ -632,6 +633,9 @@ class MarketDataPreview:
     error_rows: list[dict[str, str]]
     advanced_forecast_rows: list[dict[str, str]] = field(default_factory=list)
     advanced_forecast_consensus_rows: list[dict[str, str]] = field(default_factory=list)
+    forecast_horizon_days: int = 1
+    forecast_horizon_summary: str = ""
+    forecast_horizon_warnings: list[str] = field(default_factory=list)
 
 
 class RebalanceScenarioError(ValueError):
@@ -861,13 +865,22 @@ async def build_market_data_preview(
     start: date,
     end: date,
     provider_override: str | None = None,
-    forecast_horizon_days: int = 1,
+    forecast_horizon_days: int | None = None,
     fx_pair: str = "",
 ) -> MarketDataPreview:
     """Fetch a small market-data preview for the configured provider."""
 
-    if forecast_horizon_days < 1 or forecast_horizon_days > 60:
-        raise ValueError("forecast_horizon_days must be between 1 and 60")
+    if forecast_horizon_days is not None and forecast_horizon_days < 1:
+        raise ValueError("forecast_horizon_days must be at least 1")
+
+    period_horizon = determine_forecast_horizon(start=start, end=end)
+    resolved_horizon_days = forecast_horizon_days or period_horizon.horizon_days
+    horizon_summary = (
+        f"{forecast_horizon_days}営業日を明示指定"
+        if forecast_horizon_days is not None
+        else period_horizon.summary_ja
+    )
+    horizon_warnings = list(period_horizon.warnings) if forecast_horizon_days is None else []
 
     settings = get_settings()
     dataaccess_cfg = settings.dataaccess
@@ -901,6 +914,11 @@ async def build_market_data_preview(
         )
         feature_bars = _bars_with_display_symbol(provider_bars, display_symbol=symbol)
         bars = _bars_in_period(feature_bars, start=start_dt, end=end_dt)
+        if forecast_horizon_days is None:
+            observed_horizon = determine_forecast_horizon(start=start, end=end, bars=bars)
+            resolved_horizon_days = observed_horizon.horizon_days
+            horizon_summary = observed_horizon.summary_ja
+            horizon_warnings = list(observed_horizon.warnings)
         quotes = _quotes_from_latest_bars([symbol], feature_bars)
         fx_rates: list[Any] = []
         if _should_fetch_market_data_preview_fx(provider=provider):
@@ -952,7 +970,7 @@ async def build_market_data_preview(
         )
         forecast_evaluations = _available_forecast_evaluations(
             feature_bars,
-            horizon_days=forecast_horizon_days,
+            horizon_days=resolved_horizon_days,
         )
         forecast_consensus = summarize_forecast_evaluations_for_ui(
             forecast_evaluations,
@@ -965,7 +983,7 @@ async def build_market_data_preview(
         )
         advanced_forecast_results = advanced_forecast_results_for_bars(
             feature_bars,
-            horizon_days=forecast_horizon_days,
+            horizon_days=resolved_horizon_days,
         )
         advanced_forecast_rows = advanced_forecast_rows_for_results(
             advanced_forecast_results,
@@ -1018,7 +1036,7 @@ async def build_market_data_preview(
         price_chart_rows=price_chart_rows(bars),
         forecast_chart_rows=forecast_chart_rows(
             bars,
-            horizon_days=forecast_horizon_days,
+            horizon_days=resolved_horizon_days,
             advanced_forecast_rows=advanced_forecast_rows,
             advanced_forecast_consensus_rows=advanced_forecast_consensus_rows,
         ),
@@ -1038,6 +1056,9 @@ async def build_market_data_preview(
         error_rows=warning_rows,
         advanced_forecast_rows=advanced_forecast_rows,
         advanced_forecast_consensus_rows=advanced_forecast_consensus_rows,
+        forecast_horizon_days=resolved_horizon_days,
+        forecast_horizon_summary=horizon_summary,
+        forecast_horizon_warnings=horizon_warnings,
     )
 
 
@@ -1191,8 +1212,8 @@ def forecast_chart_rows(
 ) -> list[dict[str, str]]:
     """Return actual close and model forecast rows for chart display."""
 
-    if horizon_days < 1 or horizon_days > 60:
-        raise ValueError("horizon_days must be between 1 and 60")
+    if horizon_days < 1:
+        raise ValueError("horizon_days must be at least 1")
 
     sorted_bars = sorted(bars, key=lambda row: row.ts)
     if not sorted_bars:
@@ -1308,12 +1329,12 @@ def advanced_linear_forecast_results_for_bars(
 
 
 def _legacy_ranking_advanced_forecast_horizons(
-    supported_horizons: tuple[int, ...],
+    supported_horizons: range,
 ) -> tuple[int, ...]:
     """Return the historical multi-horizon default when a caller does not choose one."""
 
     legacy_horizons = tuple(horizon for horizon in (5, 20) if horizon in supported_horizons)
-    return legacy_horizons or supported_horizons
+    return legacy_horizons or (supported_horizons.start,)
 
 
 def advanced_forecast_rows_for_results(
@@ -1387,15 +1408,27 @@ def advanced_forecast_consensus_rows_for_results(
             "symbol": consensus.symbol,
             "horizon_days": str(consensus.horizon_days),
             "model_count": str(consensus.model_count),
+            "available_model_count": str(consensus.available_model_count),
+            "center_model_count": str(consensus.center_model_count),
             "predicted_return": _format_percent(consensus.consensus_predicted_return),
+            "direction_predicted_return": _format_percent(consensus.direction_predicted_return),
             "forecast_close": _format_decimal(consensus.consensus_forecast_close),
             "predicted_return_lower": _format_optional_percent(consensus.predicted_return_lower),
             "predicted_return_upper": _format_optional_percent(consensus.predicted_return_upper),
             "forecast_close_lower": _format_optional_decimal(consensus.forecast_close_lower),
             "forecast_close_upper": _format_optional_decimal(consensus.forecast_close_upper),
             "predicted_return_range": _format_percent(consensus.predicted_return_range),
+            "center_predicted_return_range": _format_percent(
+                consensus.center_predicted_return_range
+            ),
+            "direction_predicted_return_range": _format_percent(
+                consensus.direction_predicted_return_range
+            ),
             "agreement": consensus.agreement,
             "confidence": consensus.confidence,
+            "center_confidence": consensus.center_confidence,
+            "direction_confidence": consensus.direction_confidence,
+            "confidence_policy_version": consensus.confidence_policy_version,
             "direction_agreement_score": _format_decimal(consensus.direction_agreement_score),
             "weighted_direction_score": _format_percent(consensus.weighted_direction_score),
             "mean_direction_accuracy": _format_percent(consensus.mean_direction_accuracy),
@@ -1403,6 +1436,19 @@ def advanced_forecast_consensus_rows_for_results(
             "mean_rmse_improvement": _format_optional_decimal(consensus.mean_rmse_improvement),
             "best_adapter": consensus.best_adapter_name,
             "best_model": consensus.best_model_name,
+            "selection_policy_version": consensus.selection_policy_version,
+            "horizon_band": consensus.horizon_band,
+            "audit_status": consensus.audit_status,
+            "selection_mode": consensus.selection_mode,
+            "center_models": ",".join(consensus.center_adapter_names),
+            "direction_models": ",".join(consensus.direction_adapter_names),
+            "selected_models": ",".join(consensus.selected_adapter_names),
+            "center_excluded_models": ",".join(consensus.center_excluded_adapter_names),
+            "model_weights": ",".join(
+                f"{name}:{_format_decimal(weight)}"
+                for name, weight in consensus.model_weights.items()
+            ),
+            "selection_reason": consensus.selection_reason,
             "warnings": "; ".join(consensus.warnings),
         }
     ]
@@ -1577,14 +1623,14 @@ def forecast_reference_period(
 ) -> int:
     """Return the automatically selected reference period for baseline models."""
 
-    if horizon_days < 1 or horizon_days > 60:
-        raise ValueError("horizon_days must be between 1 and 60")
+    if horizon_days < 1:
+        raise ValueError("horizon_days must be at least 1")
     bar_count = len(bars)
     if bar_count <= 3:
         return 3
     period_from_horizon = max(3, horizon_days * 2)
     period_cap = max(3, bar_count // 3)
-    return min(period_from_horizon, period_cap, 60, bar_count - 1)
+    return min(period_from_horizon, period_cap, bar_count - 1)
 
 
 def feature_snapshot_rows(snapshot: FeatureSnapshot) -> list[dict[str, str]]:
@@ -1823,10 +1869,10 @@ def build_rebalance_decision_report_context(
             rows=[
                 {"項目": "現在資産", "内容": f"{summary['total_value_jpy']} JPY"},
                 {"項目": "現金", "内容": f"{summary['cash_jpy']} JPY"},
-                {"項目": "配分見直し候補", "内容": f"{summary['trade_count']}件"},
+                {"項目": "売買案", "内容": f"{summary['trade_count']}件"},
                 {"項目": "リスク判定", "内容": summary["risk_status"]},
             ],
-            notes=["このレポートはリバランス確認の整理であり、売買実行や売買推奨ではありません。"],
+            notes=["目標との差から計算した案です。注文は実行しません。"],
         ),
         build_report_section(
             title="現在保有",
@@ -1843,19 +1889,19 @@ def build_rebalance_decision_report_context(
             notes=["目標配分は入力条件です。投資方針に合っているか確認してください。"],
         ),
         build_report_section(
-            title="配分差分",
+            title="現在配分と目標配分",
             source_kind="rebalance",
             as_of=result.proposal.as_of,
             rows=context.allocation_rows,
             notes=["drift は目標配分と現在配分の差です。大きい行ほど確認優先度が上がります。"],
         ),
         build_report_section(
-            title="配分見直し候補",
+            title="売買案",
             source_kind="rebalance",
             as_of=result.proposal.as_of,
             rows=context.trade_rows
             or [{"symbol": "なし", "side": "-", "qty": "0", "price_hint": "-", "currency": "-"}],
-            notes=["配分見直し候補は no-solver MVP の計算結果です。実注文は行いません。"],
+            notes=["数量は簡易計算です。価格前提と通貨を確認してください。"],
         ),
     ]
     if context.breach_rows:
@@ -1875,7 +1921,7 @@ def build_rebalance_decision_report_context(
         )
     )
     return build_decision_report_context(
-        title=f"投資判断レポート - リバランス {summary['account_id']}",
+        title=f"確認レポート - リバランス {summary['account_id']}",
         sections=sections,
         tags=["rebalance", "phase-19", "local-first"],
     )
@@ -1911,15 +1957,15 @@ def _rebalance_decision_checkpoints(
             "confirmation_point": "BLOCK / REVIEW の場合は、制約違反と目標配分を先に確認します。",
         },
         {
-            "area": "配分見直し候補",
-            "finding": f"配分見直し候補は {trade_count} 件です",
-            "confirmation_point": "配分見直し候補は実注文ではありません。数量、価格前提、通貨を確認します。",
+            "area": "売買案",
+            "finding": f"売買案は {trade_count} 件です",
+            "confirmation_point": "注文は実行しません。数量、価格前提、通貨を確認します。",
         },
     ]
     if largest_drift:
         checkpoints.append(
             {
-                "area": "Allocation",
+                "area": "配分差",
                 "finding": (
                     f"最も大きい配分差は {largest_drift.get('symbol', '対象不明')} の "
                     f"{largest_drift.get('drift', '')} です"
@@ -2075,7 +2121,7 @@ def result_markdown_report_download(
         f"- 基準日: {summary['as_of']}",
         f"- 現在資産(円): {summary['total_value_jpy']}",
         f"- 現金(円): {summary['cash_jpy']}",
-        f"- 配分見直し候補: {summary['trade_count']}",
+        f"- 売買案: {summary['trade_count']}",
         f"- リスク判定: {summary['risk_status']}",
     ]
     if request is not None:
@@ -2108,19 +2154,19 @@ def result_markdown_report_download(
                 empty_message="目標配分はまだありません。",
             ),
             "",
-            "## 配分比較",
+            "## 現在配分と目標配分",
             "",
             _markdown_table(
                 context.allocation_rows,
                 ["symbol", "current_weight", "target_weight", "drift"],
             ),
             "",
-            "## 配分見直し候補",
+            "## 売買案",
             "",
             _markdown_table(
                 context.trade_rows,
                 ["symbol", "side", "qty", "price_hint", "currency"],
-                empty_message="配分見直し候補はありません。",
+                empty_message="売買案はありません。",
             ),
         ]
     )
@@ -2298,14 +2344,14 @@ def _markdown_table(
     header = "| " + " | ".join(user_facing_column_label(field) for field in fieldnames) + " |"
     separator = "| " + " | ".join("---" for _ in fieldnames) + " |"
     body = [
-        "| " + " | ".join(_markdown_cell(row.get(field, "")) for field in fieldnames) + " |"
+        "| " + " | ".join(_markdown_cell(row.get(field, ""), field) for field in fieldnames) + " |"
         for row in rows
     ]
     return "\n".join([header, separator, *body])
 
 
-def _markdown_cell(value: str) -> str:
-    return value.replace("|", "\\|")
+def _markdown_cell(value: object, field: str = "") -> str:
+    return str(user_facing_table_value(field, value)).replace("|", "\\|")
 
 
 def _load_json_list(value: str, field_name: str) -> list[dict[str, Any]]:

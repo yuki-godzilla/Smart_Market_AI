@@ -38,7 +38,7 @@ def test_pre_trade_check_api_blocks_default_single_symbol_basket():
         "R5:min_dividend_yield:AAPL",
         "R3:max_concentration",
     ]
-    assert body["evaluated_rules_version"] == "risk-mvp-v1"
+    assert body["evaluated_rules_version"] == "risk-mvp-v2"
     assert len(body["decision_id"]) == 16
 
 

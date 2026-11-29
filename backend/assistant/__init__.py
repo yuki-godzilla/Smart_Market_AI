@@ -6,6 +6,7 @@ from backend.assistant.action_card_policy import (
     AssistantActionCardDecision,
     AssistantActionCardLevel,
     decide_assistant_action_cards,
+    is_explicit_news_refresh_request,
 )
 from backend.assistant.action_execution import AssistantActionExecutor
 from backend.assistant.action_result import (
@@ -50,6 +51,9 @@ from backend.assistant.gateway_client import (
 )
 from backend.assistant.gateway_contracts import (
     ASSISTANT_CONTEXT_BUNDLE_SCHEMA_VERSION,
+    ASSISTANT_GATEWAY_RADAR_INTERPRETATION_SCHEMA_VERSION,
+    ASSISTANT_GATEWAY_RADAR_OVERVIEW_INTERPRETATION_SCHEMA_VERSION,
+    ASSISTANT_GATEWAY_RANKING_INTERPRETATION_SCHEMA_VERSION,
     ASSISTANT_GATEWAY_REQUEST_SCHEMA_VERSION,
     ASSISTANT_GATEWAY_RESPONSE_SCHEMA_VERSION,
     ASSISTANT_PLANNER_PROMPT_VERSION,
@@ -58,7 +62,15 @@ from backend.assistant.gateway_contracts import (
     AssistantContextBundle,
     AssistantContextSection,
     AssistantGatewayConstraints,
+    AssistantGatewayEvidencePoint,
     AssistantGatewayMessage,
+    AssistantGatewayRadarInterpretation,
+    AssistantGatewayRadarOverviewDeepDiveHint,
+    AssistantGatewayRadarOverviewInterpretation,
+    AssistantGatewayRadarOverviewSectorNote,
+    AssistantGatewayRadarOverviewThemeNote,
+    AssistantGatewayRankingCandidateNote,
+    AssistantGatewayRankingInterpretation,
     AssistantGatewayReferencedSection,
     AssistantGatewayRequest,
     AssistantGatewayResponse,
@@ -176,6 +188,9 @@ from backend.assistant.workflow_session import (
 
 __all__ = [
     "ASSISTANT_CONTEXT_BUNDLE_SCHEMA_VERSION",
+    "ASSISTANT_GATEWAY_RADAR_OVERVIEW_INTERPRETATION_SCHEMA_VERSION",
+    "ASSISTANT_GATEWAY_RADAR_INTERPRETATION_SCHEMA_VERSION",
+    "ASSISTANT_GATEWAY_RANKING_INTERPRETATION_SCHEMA_VERSION",
     "ASSISTANT_GATEWAY_REQUEST_SCHEMA_VERSION",
     "ASSISTANT_GATEWAY_RESPONSE_SCHEMA_VERSION",
     "ASSISTANT_GUIDED_WORKFLOW_SAFETY_NOTE",
@@ -209,7 +224,15 @@ __all__ = [
     "AssistantGatewayConstraints",
     "AssistantGatewayDiagnostic",
     "AssistantGatewayError",
+    "AssistantGatewayEvidencePoint",
     "AssistantGatewayMessage",
+    "AssistantGatewayRadarOverviewDeepDiveHint",
+    "AssistantGatewayRadarOverviewInterpretation",
+    "AssistantGatewayRadarOverviewSectorNote",
+    "AssistantGatewayRadarOverviewThemeNote",
+    "AssistantGatewayRadarInterpretation",
+    "AssistantGatewayRankingCandidateNote",
+    "AssistantGatewayRankingInterpretation",
     "AssistantGatewayReferencedSection",
     "AssistantGatewayRequest",
     "AssistantGatewayResponse",
@@ -283,6 +306,7 @@ __all__ = [
     "evaluate_raw_planner_response",
     "execute_assistant_tool_plan",
     "get_assistant_action",
+    "is_explicit_news_refresh_request",
     "apply_action_result",
     "cancel_session",
     "load_agent_evaluation_case",

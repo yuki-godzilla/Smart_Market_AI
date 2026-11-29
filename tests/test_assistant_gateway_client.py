@@ -4,6 +4,7 @@ import json
 from datetime import UTC, datetime
 
 import httpx
+import pytest
 
 from backend.assistant import (
     AssistantGatewayError,
@@ -128,6 +129,45 @@ def test_gateway_backed_assistant_passes_chat_history_to_gateway_request():
     assert request.task_type == "forecast_risk_compare"
 
 
+@pytest.mark.parametrize(
+    ("section_id", "title", "answer", "reason"),
+    [
+        ("cockpit-1", "AI予測インサイト", "中心予測は＋１．２０％です。", None),
+        ("cockpit-1", "AI予測インサイト", "中心予測は +42.0% です。", "unsupported_number"),
+        ("cockpit-1", "AI予測インサイト", "中心予測は -1.2% です。", "unsupported_number"),
+        ("cockpit-1", "AI予測インサイト", "中心予測は +1.2円 です。", "unsupported_number"),
+        ("unknown", "AI予測インサイト", "中心予測は +1.2% です。", "unknown_evidence"),
+        ("cockpit-1", "資料にない出典", "中心予測は +1.2% です。", "unknown_evidence"),
+        ("", "", "中心予測は +1.2% です。", "unsupported_number"),
+    ],
+)
+def test_gateway_checks_forecast_numbers_and_references(section_id, title, answer, reason):
+    references = (
+        [
+            AssistantGatewayReferencedSection(
+                section_id=section_id, title=title, source_kind="cockpit"
+            )
+        ]
+        if section_id
+        else []
+    )
+    gateway = MockAssistantGatewayClient(
+        response=AssistantGatewayResponse(answer=answer, referenced_sections=references)
+    )
+    response = GatewayBackedAssistantService(gateway).answer(
+        AssistantRequest(
+            question="中心予測は +42.0% ですか？",
+            report_context=_sample_report_context(),
+            gateway_task_type="forecast_risk_compare",
+        )
+    )
+
+    assert response.fallback_reason == reason
+    assert response.response_source == ("deterministic_fallback" if reason else "llm")
+    if reason:
+        assert response.answer != answer
+
+
 def test_gateway_backed_assistant_falls_back_when_client_raises():
     client = MockAssistantGatewayClient(
         error=AssistantGatewayError(
@@ -175,6 +215,36 @@ def test_gateway_backed_assistant_falls_back_when_schema_is_invalid():
     assert response.response_source == "deterministic_fallback"
     assert response.fallback_reason == "response_validation_failure"
     assert len(client.requests) == 1
+
+
+def test_gateway_backed_assistant_falls_back_when_llm_text_looks_like_investment_advice():
+    client = MockAssistantGatewayClient(
+        response=AssistantGatewayResponse(
+            answer="価格変動リスクが高いため、購入は慎重に検討してください。",
+            materials=["中心予測"],
+            cautions=["決算前は変動が大きくなる可能性があります。"],
+            next_checkpoints=["データ品質を確認します。"],
+            referenced_sections=[],
+            confidence="medium",
+            safety_notes=[],
+            provider="mock",
+            model="mock-assistant-gateway",
+            profile="assistant_standard",
+        )
+    )
+    service = GatewayBackedAssistantService(client)
+
+    response = service.answer(
+        AssistantRequest(
+            question="この銘柄は今すぐ買うべきですか？",
+            report_context=_sample_report_context(),
+        )
+    )
+
+    assert response.intent == "advice_boundary"
+    assert response.response_source == "deterministic_fallback"
+    assert response.fallback_reason == "unsafe_llm_presentation"
+    assert "買う・売る・保有するといった指示では答えません" in response.answer
 
 
 def test_gateway_backed_assistant_without_context_uses_minimal_gateway_context():

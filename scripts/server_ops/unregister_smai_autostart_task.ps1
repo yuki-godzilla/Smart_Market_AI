@@ -2,7 +2,7 @@
 param()
 
 $ErrorActionPreference = "Stop"
-$taskNames = @("SmartMarketAI-Server-Autostart", "SmartMarketAI-Server-Watch")
+$taskNames = @("SmartMarketAI-Runtime", "SmartMarketAI-Server-Autostart", "SmartMarketAI-Server-Watch")
 
 foreach ($taskName in $taskNames) {
     $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue

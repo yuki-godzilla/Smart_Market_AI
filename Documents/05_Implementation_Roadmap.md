@@ -41,13 +41,13 @@ Markdown ビューアによって文字色指定の効き方が変わるため�
 | Phase 23 | 🟩 **完了** | Advanced Forecast とRanking / Decision Report接続は実装済み。 |
 | Phase 24〜24A | 🟦 **実装済み / 継続確認** | Assistant / Gateway foundation と LLM Factor deterministic reference は実装済み。live smokeや会話文脈拡張は後続。 |
 | Phase 24B | 🟨 **部分MVP済み / 継続拡張** | 高度ニュース活用。投資レーダー Symbol Extraction v2 は実装済み。Newsだけでスコアや順位は変えない。 |
-| Phase 25 | 🟦 **実装済み / live smoke任意** | Live LLM Gateway初期接続は実装済み。実Gateway / Ollama確認は通常確認から分離。 |
+| Phase 25 | 🟦 **実装済み / live smoke任意** | Live LLM Gateway初期接続は実装済み。SMAI server launcherはlocal Ollama / Gatewayをbackground起動・model warmupするが、実Gateway / Ollama品質確認は通常確認から分離。 |
 | Phase 26〜26A | 🟩 **主要MVP完了** | SMAIアシスタントCommand Center、承認後外部取得MVP、Decision Report下書きarchive UXまで完了。 |
 | Phase 27 | 🟨 **MVP済み / 継続拡張** | Phase 27-A / 27-B LLM Factor live generation と確認導線は実装済み。Gateway応答をschema validationし、Cockpit `AI材料分析` に参考表示する。モデル統合判断は後続。 |
-| Phase 28 | 🟨 **MVP済み / 継続拡張** | Phase 28-A Cockpit `AI解釈メモ` は実装済み。Ranking / Radar / News / Decision Report 展開は後続。 |
+| Phase 28 | 🟨 **MVP済み / 継続拡張** | Phase 28-A Cockpit `AI解釈メモ` と Phase 28-B Ranking `Ranking AI解釈（参考）` は実装済み。Radar / News / Decision Report 展開は後続。 |
 | Phase 29 | 🟨 **MVP済み / 継続拡張** | Phase 29-A / 29-B Cockpit情報設計整理と Phase 29-C Ranking初期表示・条件ビルダー導線整理は実装済み。確認レポート草案支援は後続。 |
-| Phase 30 | 🟨 **MVP済み / 継続拡張** | SMAI Assistant Tool Plan、confirmable navigation、Confirmable Safe Actions、Guided Workflow、optional LLM Tool Planner MVP。`create_decision_report` と `update_research` は確認付き実行に接続済み。 |
-| Phase 31-A / Product Copy | 🟦 **実装済み / 継続確認** | Priority 1画面の通常表示文言を確認メモ / 根拠資料 / 詳しく確認したい候補へ寄せ、内部語と過剰な免責反復を削減。 |
+| Phase 30 | 🟨 **MVP済み / 継続拡張** | SMAI Assistant Tool Plan、confirmable navigation、Confirmable Safe Actions、Guided Workflow、optional LLM Tool Planner MVP。`create_decision_report`、`update_research`、`refresh_news` は確認付き実行に接続済み。 |
+| Phase 31-A / Product Copy | 🟦 **実装済み / 継続確認** | Priority 1画面を`総合評価` / `注目銘柄` / `根拠資料` / `AIメモ` / `売買案` / `確認レポート`へ統一し、内部語と過剰な免責反復を削減。 |
 | Phase 31-SDB / Screening DB Reliability | 🟦 **実装済み / 継続補完** | DB品質レポート、指標別provenance、分類・SBI/NISA・ETF属性の後方互換スキーマ、欠損のみ補完経路、quality normalization、reviewed manual patch workflow、no-update監査ログを追加。live補完は明示opt-in。 |
 | Phase 32-A / Myウォッチリスト | 🟦 **MVP実装済み** | Ranking / Cockpit / 投資レーダーからお気に入り登録し、`data/user/favorites.json` に永続化。Side menu は投資レーダーと SMAIアシスタントの間に `Myウォッチリスト` を追加。 |
 | Phase 32-B / Watchlist cross-link | 🟦 **MVP実装済み** | `favorites.json` を投資レーダー Watchlist source に接続。Myウォッチリストにカード/テーブル切替、ローカル確認日時更新、memo/tags 表示を追加。外部取得やAI調査/レポート生成は自動実行しない。 |
@@ -59,7 +59,7 @@ Markdown ビューアによって文字色指定の効き方が変わるため�
 | Phase 32-F / Watchlist Daily UX | 🟦 **実装済み** | 件数付きfilter chip、価格変化による7状態とカードaccent、1日/5日/1か月の値動き表示、欠損時の更新案内を追加。未取得/失敗/古い銘柄を最大3件・6時間TTL・session 1回で既存symbol DB background queueへ登録する。外部価格/AI調査/News/Decision Reportは自動実行しない。 |
 | Phase 32-G / Watchlist Snapshot Cache | 🟦 **実装済み** | `data/user/watchlist_snapshots.json` に価格・騰落率・既存計算済みscore・trend・取得状態をfavoritesと分離保存。明示更新だけがprovider設定に従ってOHLCVを取得し、失敗時は前回snapshotを維持。My Radar/filter/sort/card/tableはsnapshot優先で表示する。 |
 | Phase 32-H / Watchlist Final UX | 🟦 **実装済み** | Radar理由/更新オプション/未入力メモexpanderを通常画面から削除。6つのchip filter、追加日順default、PC 3列カード、状態背景、控えめな解除を追加。未取得候補は最大3件・6時間TTL・session 1回で既存loadingを表示してauto snapshot更新する。 |
-| Phase N1〜N6 / Notification Platform | 🟦 **N1〜N5-C foundation実装済み / N6実データ接続待ち** | schema v5通知履歴、型付きcatalog、設定/dedupe対応Producer、専用通知センター、手動生成、opt-in scheduler/job registry/run log/runnerまで実装。実favorite/news/sector cache adapterとResearch/report event接続は次段階。 |
+| Phase N1〜N6 / Notification Platform | 🟦 **N1〜N5-C foundation実装済み / N6第6B slice完了** | schema v5通知履歴、型付きcatalog、設定/dedupe対応Producer、専用通知センター、手動生成、opt-in scheduler/job registry/run log/runnerまで実装。N6第1 sliceは、user-scoped favorites/watchlist snapshotsとfresh News cacheをread-only adapterでschedulerへ接続し、データ不足・stale・対象外はsampleへfallbackせずskip logへ記録する。第2 sliceは明示Cockpit AI調査完了時だけ、report fingerprintによるdedupe済み `smai_analysis_complete` を作成する。第3 sliceはcustom userの明示Assistant Report保存後だけ、sanitized artifact hashでdedupeした `smai_report_ready` を作成する。第4/5 sliceは有効・鮮度内のWatchlist市場計測をFavorite急変通知と日次coverageへ接続する。第6A/B sliceは急変通知を保存済み市場属性、日本・米国のregular session、review済みローカル休場日・短縮取引カレンダーへ限定し、calendar未カバーはfail-closedとする。default user、画面rerun、preview、downloadでは発火しない。 |
 | Phase U1 / Local User Profiles | 🟦 **実装・検証済み** | ローカルユーザー追加、ユーザー別favorites/snapshot、defaultのsession-onlyお気に入り、default通知のUI/サービス無効化、旧共有JSONの安全な一度限り移行を実装。U1-Verifyで71件の対象test、Ruff、Mypy、Black、Desktop 1366x768 / Smartphone 375x812 smokeを確認。N6実データProducerは確定したユーザーStore境界を必須とする。 |
 | Phase 31 / Execution | 🟥 **保留 / 安全待ち** | 高度exportやbroker execution gate。live order sendingは安全条件が揃うまで保留。 |
 
@@ -103,9 +103,9 @@ Research RAG は Phase 20 local evidence slice が決定的な土台として実
 未実装または今後の範囲（状態ラベル付き）:
 
 - 🟨 **MVP済み / 継続拡張**: `SMAI LLM Factor` の Phase 27-A / 27-B live generation と確認導線は実装済み。`smai-ai-gateway` `/api/v1/llm-factor/generate`、親SMAI側 context compression、HTTP adapter、`llm_factor.v1` validation、cache / reproducibility、Cockpit `AI材料分析` 参考表示、deterministic fallback、live smoke手順、Playwright panel smoke、fallback reason標準化、stale / contradiction / version mismatch / overlong outputのwarningを備える。初期段階では既存予測モデル、Ranking score、Forecast、AI総合、Investment Score へ混ぜない。統合可否判断は後続。
-- 🟨 **MVP済み / 継続拡張**: Phase 28-A Cockpit LLM Interpretation MVP は実装済み。Cockpit の価格、Forecast / AI予測インサイト、Investment Score、Research Evidence、`AI材料分析` を `AssistantContextBundle` に圧縮し、`/api/v1/context-answer` の `task_type=cockpit_interpretation` で読み解き支援を行う。既定disabled、Gateway失敗時はdeterministic fallback、通常testsはmockでnetwork-free。Ranking / Forecast / AI総合 / Investment Score / Research Score / Decision Report contents は変更しない。
+- 🟨 **MVP済み / 継続拡張**: Phase 28-A Cockpit / 28-B Ranking LLM Interpretation MVP は実装済み。Cockpitは表示済みの価格、Forecast / AI予測インサイト、Investment Score、Research Evidence、`AI材料分析`、Rankingは現在の条件・上位5候補・主要指標・候補集合内セクター比較を、それぞれboundedな `AssistantContextBundle` に圧縮する。Ranking live生成は `llm_interpretation.ranking.enabled=true` かつ画面の明示ボタン操作時だけ `/api/v1/context-answer` の `task_type=ranking_interpretation` を呼ぶ。既定disabled、Gateway失敗・schema不整合・未知の根拠/候補/数値/日付・助言表現はdeterministic fallback、通常testsはmockでnetwork-free。Ranking順位 / score / Forecast / AI総合 / Investment Score / Research Score / Decision Report contents は変更しない。
 - 🟨 **MVP済み / 継続拡張**: Phase 29-A / 29-B Cockpit Information Architecture Cleanup と Phase 29-C Ranking Initial View / Condition Builder UX は実装済み。Cockpitの主導線を `03 AI解釈メモ` -> `04 スコア・リスクの内訳` -> `05 根拠資料` -> `06 確認レポート` -> `07 詳細データ` に整理し、Rankingは `ランキング作成条件`、横並びの評価方針 / ランキング条件サマリー、常時表示の属性・数値・キーワード条件、条件入力後の `ランキング作成` 導線へ整理した。Forecast / Ranking score / Investment Score / LLM Factor / Research取得ロジックは変更しない。確認レポート草案支援は後続。
-- 🟦 **実装済み / 継続確認**: `SMAIアシスタント` の会話UX / Agentic Tool 基盤拡張。専用チャット画面、限定自由入力、SMAI から `smai-ai-gateway` への HTTP client wiring、既定 LLM Gateway 接続、Gateway側のLLM構造化JSON応答、親SMAI側の opt-in live smoke test path、6つの会話開始 intent、read-only `Assistant Tool Layer`、実行した確認表示、Markdownメモ出力導線、LLM回答主役のchat-first回答、中央1カラム会話レイアウト、チャット幅に揃えた `新しい会話`、コンパクトな回答下アクション、待機中カードの現在ステップ表示と順次切替、通常送信のchat placeholder内pending→final差し替え、pending / assistant カードの最小高さ、文/まとまり単位の擬似ストリーミング表示、不要な定型免責文削減は実装済み。`Command Center / Research Mode` は normal chat / soft research suggestion / research plan の会話モード判定、承認付き Tool Plan contract、chat-thread内Tool Planカード、承認 / 取得済み情報だけ / キャンセル action、progress bubble、`AssistantResearchContextBundle` による確認済み / 未確認 / 注意 / 次確認の集約を実装済み。Phase 30-A では、現在画面 context builder、available action registry、deterministic Tool Plan、plan validation、チャット回答下の `次にできること` 表示を追加済み。Phase 30-B では、navigation action に Ranking / Cockpit / News への同一アプリ内リンクを付け、`smai_page` query param から安全に画面遷移できるようにした。Phase 30-Cでは、確認付き `create_decision_report` と `update_research` を接続済み。Phase 30-Dでは deterministic `確認フロー` を追加済み。Phase 30-Eでは optional LLM Tool Planner を追加し、Gateway案は schema / allowlist / safety validation 後だけ既存カードへ採用し、失敗時は deterministic fallback に戻る。Phase 30-Fでは fixture-based Agent Evaluation Harness を追加し、raw planner候補、採用後planner states、deterministic Tool Plan / Guided Workflow の安全回帰を network-free に確認できる。外部取得や確認レポート作成はユーザー確認後だけ実行し、ランキング作成などは後続。
+- 🟦 **実装済み / 継続確認**: `SMAIアシスタント` の会話UX / Agentic Tool 基盤拡張。専用チャット画面、限定自由入力、SMAI から `smai-ai-gateway` への HTTP client wiring、既定 LLM Gateway 接続、Gateway側のLLM構造化JSON応答、親SMAI側の opt-in live smoke test path、6つの会話開始 intent、read-only `Assistant Tool Layer`、実行した確認表示、Markdownメモ出力導線、LLM回答主役のchat-first回答、中央1カラム会話レイアウト、チャット幅に揃えた `新しい会話`、コンパクトな回答下アクション、待機中カードの現在ステップ表示と順次切替、通常送信のchat placeholder内pending→final差し替え、pending / assistant カードの最小高さ、文/まとまり単位の擬似ストリーミング表示、不要な定型免責文削減は実装済み。`Command Center / Research Mode` は normal chat / soft research suggestion / research plan の会話モード判定、承認付き Tool Plan contract、chat-thread内Tool Planカード、承認 / 取得済み情報だけ / キャンセル action、progress bubble、`AssistantResearchContextBundle` による確認済み / 未確認 / 注意 / 次確認の集約を実装済み。Phase 30-A では、現在画面 context builder、available action registry、deterministic Tool Plan、plan validation、チャット回答下の `次にできること` 表示を追加済み。Phase 30-B では、navigation action に Ranking / Cockpit / News への同一アプリ内リンクを付け、`smai_page` query param から安全に画面遷移できるようにした。Phase 30-Cでは、確認付き `create_decision_report`、`update_research`、`refresh_news` を接続済み。Phase 30-Dでは deterministic `確認フロー` を追加済み。Phase 30-Eでは optional LLM Tool Planner を追加し、Gateway案は schema / allowlist / safety validation 後だけ既存カードへ採用し、失敗時は deterministic fallback に戻る。Phase 30-Fでは fixture-based Agent Evaluation Harness を追加し、raw planner候補、採用後planner states、deterministic Tool Plan / Guided Workflow の安全回帰を network-free に確認できる。外部取得や確認レポート作成はユーザー確認後だけ実行し、ランキング作成は後続。
 - 🟦 **実装済み / 継続確認**: Phase 30-G1/G2 Limited Semi-automatic Workflow Session / Recovery Controls MVP として、評価/検証済み Guided Workflow だけを session-local state machine 化し、既存確認カードで1 actionずつ進める。`update_research` 成功・一部成功後は `create_decision_report` を確認待ちにするが自動実行せず、失敗時はsessionをfailedにしてTool Plan fallbackの確認提示も止める。active session のstep skip / workflow cancel、failed session のretry / existing-materials recovery / cancel もUI接続済み。
 - 🟨 **部分MVP済み / 継続拡張**: `投資レーダー` dashboard の Symbol Extraction v2 は実装済み。追加ニュースprovider、詳細フィルタ、Watchlist連動、通知、ニュース根拠の Decision Report 反映は後続。
 - 🟨 **MVP済み / 継続拡張**: Research RAG の `ResearchFactSummary` 抽出対象拡張、追加 external source adapter、vector / hybrid search の運用UI。
@@ -118,7 +118,7 @@ Research RAG は Phase 20 local evidence slice が決定的な土台として実
 - 🟥 **保留 / 安全待ち**: broker への live order 送信。
 - 🟥 **保留 / 安全待ち**: Execution workflow。
 - ⬜ **後続 / 未着手**: PDF / Excel export。
-- 🟦 **N1〜N5-C foundation実装済み**: 独立gateway、親client/adapter、versioned SQLite設定/履歴、catalog、Producer、専用通知センター、manual generation、opt-in scheduler基盤を実装。N6は実favorite/news/sector cache adapterとResearch/report event接続を行う。詳細は `Documents/04_Detail_Design/04-10_Onepager_Notification_Platform.md`。
+- 🟦 **N1〜N5-C foundation実装済み / N6第6B slice完了**: 独立gateway、親client/adapter、versioned SQLite設定/履歴、catalog、Producer、専用通知センター、manual generation、opt-in scheduler基盤を実装。N6第1 sliceは実favorite/news/sector cache adapterをschedulerへ接続済みで、第2 sliceは明示Cockpit AI調査完了event、第3 sliceはcustom userの明示Assistant Report保存eventを接続した。第4/5 sliceは鮮度内のWatchlist市場計測をFavorite急変通知と日次coverageへ接続する。第6A/B sliceは保存済み市場属性による日本・米国のregular sessionへ、2026年のreview済み休場日・短縮取引calendarを組み合わせ、calendar未カバーをfail-closedにする。詳細は `Documents/04_Detail_Design/04-10_Onepager_Notification_Platform.md`。
 
 ## 3. 実装方針
 
@@ -304,6 +304,18 @@ Phase 10〜16 は、外部データ取得、Feature Store Lite、Screening、For
 ここから先は、過去の番号順ではなく **次に実装する順番** として扱います。
 Phase 1〜23 と Phase 24 の初期 Assistant / Gateway 土台は概ね実装済みです。以降は、既存の予測・ランキングを壊さずに、LLM / News / Research を「参考情報 -> 検証 -> 有効なものだけ統合」の順で育てます。
 
+2026-07-20の優先順変更: 次のUI usability test / 改善スプリントへ入る前に、backend hardeningを完了する。
+最初にForecastの新暦期間sealed audit保存・成熟・exportを固定し、続いて実point-in-time材料の継続収集、
+confidence / range評価、Provider・Gateway失敗時contract、保存migration / observability、backend全回帰を
+確認する。この期間は新しい画面表示やUIロジックを増やさない。backend完了判定後にPC / iPhone / iPadの
+ユーザビリティテストへ移る。
+
+2026-09-08更新: backend readinessは`ready_with_pending_evidence`（blocker 0）のまま、R0〜R6の初期構造
+gateも完了した。pending evidenceはruntime採用を許可しないがFrontendを止めないため、Frontend
+Usability F1を実施した。主要7画面、通知／ユーザー領域、3本の画面横断導線をnetwork-free mockで再確認し、
+iPadで画面外sidebar状態が固定ユーザー領域を隠す不具合を修正した。次は実機Safari/PWAとlive依存を分離
+したまま、再現したUI課題だけを小さなvertical sliceで扱う。
+
 優先順位の考え方:
 
 - 実装済み Assistant / Gateway 基盤の次の独自価値として、まず `SMAIアシスタント` を通常会話できるAIから、必要なSMAI機能を承認付きで使う `Command Center / Research Mode` へ進める。
@@ -337,10 +349,10 @@ Phase 25 以降の LLM は、SMAI 全体の判断を置き換えるものでは�
 | 2 | 🟩 **主要MVP完了** | Phase 26: Context-Aware / Agentic SMAI Assistant | 画面文脈と会話指示から、許可されたread-only内部機能を呼び出して整理する | 6 intent会話UX、中央1カラムChat Layout、Intent Router、Assistant Tool Layer、実行した確認表示、Markdown memo、screen / symbol / price / forecast / research / news / report context | LLM は説明と整理のみ。順位・スコア・予測値は変更しない |
 | 3 | 🟩 **主要MVP完了** | Phase 26A: SMAI Assistant Command Center / Research Mode Integration | SMAIナビが通常会話と承認付き調査計画を切り替え、必要なSMAI機能を使って材料を整理する | Conversation Mode Router、Tool Plan Builder、approval card、progress bubble、read-only Tool Executor、Context Aggregator、Decision Report handoff、承認後 `news_fetch` / `research_fetch` MVP、Decision Report下書き保存/archive UX MVP は実装済み。Phase 27-A へ接続済み | 承認前に外部取得しない。cached-only / cancel はnetwork-free。売買推奨、順位・スコア・予測値変更は行わない |
 | 4 | 🟨 **MVP済み / 継続拡張** | Phase 27: LLM Factor Live Generation | News / RAG / IR / profile から LLM Factor を実生成する | Phase 27-A: Gateway structured JSON endpoint、Pydantic validation、context hash cache、prompt / schema / model metadata、fallback、Cockpit reference display は実装済み。Phase 27-B: live smoke手順、Playwright panel smoke、UX表示、validation拡張は実装済み | 参考表示のみ。Forecast / Ranking / AI総合には混ぜない |
-| 5 | 🟨 **MVP済み / 継続拡張** | Phase 28: LLM Interpretation Across SMAI Screens | Cockpit / Ranking / Radar / News / Research Summary / Decision Report へ解釈支援を広げる | Phase 28-A Cockpit `AI解釈メモ` は実装済み。28-B以降でRanking、Radar、News、Decision Reportへ展開する | 画面説明と材料整理に限定する。順位・スコア・予測値は変更しない |
-| 6 | 🟨 **MVP済み / 継続拡張** | Phase 30-C: Assistant Confirmable Safe Actions | Tool Plan の安全なactionを、ユーザー確認後だけ実行する | Action Execution Layer、`AssistantActionResult`、session-local audit、確認UI、結果カード、`create_decision_report` と `update_research` は実装済み。`refresh_news` / `create_ranking` は後続 | 確認なし実行なし。取得結果は安全な要約だけ表示。順位・スコア・予測値変更、broker操作はしない |
+| 5 | 🟨 **MVP済み / 継続拡張** | Phase 28: LLM Interpretation Across SMAI Screens | Cockpit / Ranking / Radar / News / Research Summary / Decision Report へ解釈支援を広げる | Phase 28-A Cockpit `AI解釈メモ` と 28-B Ranking `Ranking AI解釈（参考）` は実装済み。Radar、News、Research Summary、Decision Reportへ展開する | 画面説明と材料整理に限定する。順位・スコア・予測値は変更しない |
+| 6 | 🟨 **MVP済み / 継続拡張** | Phase 30-C: Assistant Confirmable Safe Actions | Tool Plan の安全なactionを、ユーザー確認後だけ実行する | Action Execution Layer、`AssistantActionResult`、session-local audit、確認UI、結果カード、`create_decision_report`、`update_research`、`refresh_news` は実装済み。`create_ranking` は後続 | 確認なし実行なし。取得結果は安全な要約だけ表示。順位・スコア・予測値変更、broker操作はしない |
 | 7 | 🟨 **MVP済み / 継続拡張** | Phase 30-D/E/F/G1/G2: Guided Workflow / Optional LLM Tool Planner / Agent Evaluation / Workflow Session Controls | Ranking -> Cockpit -> Research -> Report の確認付きworkflowと、限定action catalog内のLLM plannerを安全に扱う | multi-step state、action result chaining、schema validation、deterministic fallback、fixture-based evaluation harness、session-local workflow runtime / recovery controls は実装済み | 完全自律化しない。unsafe / hallucinated action を拒否し、評価ゲート通過済みworkflowだけをユーザー確認単位で進める |
-| 8 | 🟨 **MVP済み / 継続拡張** | Phase 28/29 follow-up: Interpretation / LLM-Assisted Decision Report | Ranking / Radar / News / Decision Report へ解釈支援と草案作成支援を広げる | checked materials、strong / weak / neutral evidence、unconfirmed items、next checks、uncertainty | 最終判断はユーザー。売買指示は出さない |
+| 8 | 🟨 **MVP済み / 継続拡張** | Phase 28/29 follow-up: Interpretation / LLM-Assisted Decision Report | Radar / News / Research Summary / Decision Report へ解釈支援と草案作成支援を広げる | checked materials、strong / weak / neutral evidence、unconfirmed items、next checks、uncertainty | 最終判断はユーザー。売買指示は出さない |
 | 9 | 🟨 **MVP済み / 継続拡張** | Research RAG / 高度ニュース活用 | 外部最新 source と根拠抽出、News 整理の幅を広げる | Symbol Extraction v2、追加 adapter、vector / hybrid 運用UI、source reliability、impact horizon、Cockpit / Report handoff | 通常 checks は network-free。News だけで順位・スコアを変えない |
 | 10 | ⬜ **後続 / 運用接続** | 銘柄DB live provider refresh 接続 | 実装済み background refresh 基盤を live provider へつなぐ | provider / opt-in 条件、失敗時表示、bounded retry | local cache / deterministic path は維持 |
 | 11 | 🟥 **保留 / 安全待ち** | Phase 31: 高度 Export / Execution Gate | Decision Report を保存・共有し、broker execution 再開可否を判断する | PDF / Excel、archive、saved scenario、dry-run、risk gate、user confirmation、audit log | live order sending は最後まで保留 |
@@ -961,7 +973,7 @@ Phase 21.5 の対象外:
 
 Phase 22.x: 投資レーダー / Investment News dashboard
 
-状態: 🟨 **MVP済み / 継続拡張**。投資レーダー画面、Google News RSS Standard Mode、銘柄ユニバース補完型の投資ヒートマップを実装済み。詳細フィルタ、Watchlist連動、通知、追加providerは後続
+状態: 🟨 **MVP済み / 継続拡張**。投資レーダー画面、Google News RSS Standard Mode、銘柄ユニバース補完型の投資ヒートマップ、根拠追跡型の追加候補マップを実装済み。通知、追加provider、live評価は後続
 
 目的: 新画面 `投資レーダー` を、単なるニュース一覧ではなく、市場全体の温度感、注目テーマ、関連銘柄への深掘り導線を提供する市場ニュースコックピットとして設計する。ニュースだけで判断を完結させず、気になる材料を `銘柄コックピット` で確認する入口にする。
 
@@ -973,6 +985,7 @@ Phase 22.x: 投資レーダー / Investment News dashboard
 - `backend/news/dashboard.py` で deterministic `build_news_dashboard_snapshot` / `build_demo_news_dashboard_snapshot` を実装し、保存済みsnapshotがない場合も network-free demo snapshot で表示できる。
 - `backend/news/sources.py` で Standard Mode の市場横断ニュース取得層を追加済み。手動更新時に Google News RSS を12カテゴリで広めに取得し、raw 150〜250件程度の候補からURL/title重複を除き、最大100件の dashboard snapshot に圧縮する。通常 tests は Static adapter / RSS fixture で network-free に維持する。
 - `ui/views/news.py` で `投資レーダー` 画面を追加し、side menu / routing / related-symbol cockpit handoff を `ui/components/sidemenu.py` と `ui/app.py` に接続済み。タイトル右上の `情報鮮度` バッジには取得時刻をJSTで小さく表示する。ニュースカードの関連銘柄は `本文に出た銘柄` を最大8件まで優先表示し、残り枠に `SMAI推測候補` を可変で補完する。投資ヒートマップの銘柄タイルはニュース直結の関連銘柄だけでなく、ローカル銘柄ユニバース全体からカテゴリ適合、時価総額帯、データ品質、ニュース鮮度、材料タイプ、市場シグナルを使って注目度順に補完する。企業名を主、シンボルを補助タグとして表示し、クリックで同一アプリ内の `銘柄コックピット` に遷移する。
+- 2026-07-13の根拠追跡sliceでは、既存ヒートマップを残したまま、`direct_mention` / `inferred_candidate` / `macro_proxy` を混同しない決定論的な追加候補マップ、market・asset type・由来・RAG状態・Watchlist filter、根拠記事とCockpit handoffを追加した。RAGは明示クリック後だけ既存local hybrid retrievalを使い、future資料・別銘柄・低関連度資料は根拠から除外する。AI根拠整理は明示クリックかつ設定有効時だけGatewayへ送信し、候補・根拠ID・助言禁止を検証できない応答は決定論的な確認メモへfallbackする。いずれもRanking、Forecast、Investment Score、Research Score、候補位置・色・順序を変更しない。
 
 MVP 必須機能:
 
@@ -1672,7 +1685,7 @@ Phase 22 完了条件:
 
 ### 5.11 🟩 Phase 23: Optional Adapter と高度分析
 
-状態: 🟩 **完了**。Advanced Forecast Slice 1 `advanced_linear`、Slice 2 `advanced_quantile` / adapter registry、Slice 3 `advanced_tree_sklearn`、Slice 4 `advanced_gbdt_sklearn`、Slice 5 advanced forecast consensus、Slice 5 closeout-1 の Cockpit chart 主導線整理、Slice 5 closeout-2 の AI総合 Ranking 統合、Cockpit chart / card polish、Ranking / Decision Report wording closeout まで接続済み。Cockpit / API は 1〜60日の共通 horizon に対応し、Cockpit では `AI予測インサイト` と高度予測モデルを取得期間由来の同じ予測日数で比較する。予測日数の初期値は取得期間のおよそ 1/12 を使い、60日を上限にする。Ranking では `AI予測インサイト` から派生した上昇 / 下振れ警戒を通常の上昇気配 / 下降警戒へ25%までブレンドし、`AI総合` では派生した上昇 / 下振れ警戒 / 信頼スコアを低信頼時に中立寄せしながら控えめに加味する。Ranking の理由表示、深掘り候補、score detail、Cockpit / Ranking Decision Report は `AI予測インサイト` が方向シグナルへどう効いたかを同じ文脈で説明する。
+状態: 🟩 **完了**。Advanced Forecast Slice 1 `advanced_linear`、Slice 2 `advanced_quantile` / adapter registry、Slice 3 `advanced_tree_sklearn`、Slice 4 `advanced_gbdt_sklearn`、Slice 5 advanced forecast consensus、Slice 5 closeout-1 の Cockpit chart 主導線整理、Slice 5 closeout-2 の AI総合 Ranking 統合、Cockpit chart / card polish、Ranking / Decision Report wording closeout まで接続済み。Cockpit / API は固定上限のない正の共通horizonに対応し、Cockpitでは`AI予測インサイト`と高度予測モデルを取得実barから自動計算した同じ予測日数で比較する。Rankingは指定取得期間から共通horizonを計算する。Rankingでは`AI予測インサイト`から派生した上昇 / 下振れ警戒を通常の上昇気配 / 下降警戒へ25%までブレンドし、`AI総合`では派生した上昇 / 下振れ警戒 / 信頼スコアを低信頼時に中立寄せしながら控えめに加味する。Rankingの理由表示、深掘り候補、score detail、Cockpit / Ranking Decision Reportは`AI予測インサイト`が方向シグナルへどう効いたかを同じ文脈で説明する。
 
 目的: default path を deterministic に保ったまま、追加 provider、advanced forecast / research model、news / sentiment、将来の LLM adapter を optional layer として追加する。次の実装優先度は、銘柄コックピット / 銘柄ランキングで使う高度予測モデル adapter を複数そろえ、比較表示の土台を作ること。
 
@@ -1706,7 +1719,7 @@ Phase 22 完了条件:
 - default model は `Ridge`、optional model は `ElasticNet` とする。現行 backend first slice は sklearn 非依存の deterministic Ridge 互換実装を使い、ElasticNet は adapter contract 予約として warning 付きで扱う。
 - 追加依存は最小にする。現行 slice は既存依存の `numpy` のみを使い、scikit-learn は追加していない。
 - 価格そのものではなく forward return を予測する。
-- 対応 horizon は Cockpit / API では `1`〜`60` trading days とし、取得期間から決まる通常予測 horizon と同じ予測日数で高度予測を表示する。
+- 対応horizonは正のtrading daysとし固定上限を置かない。省略時は取得期間・実bar・coverageから自動計算し、通常予測と高度予測を同じ予測日数で表示する。
 - `future_return_h = close[t+h] / close[t] - 1` を target とする。`h` は request / Cockpit の共通 horizon。
 - target 作成後、未来値がない末尾行は学習対象から除外する。target 列、日付、銘柄名、未来由来の列は feature に混ぜない。
 - FeatureBuilder / ranking feature / DailySnapshot など既存生成済み特徴量を優先し、存在しない特徴量を無理に新規実装しない。
@@ -1792,7 +1805,7 @@ Streamlit / Ranking 接続方針:
 
 完了条件:
 
-- `POST /forecast/evaluate` で `adapter=advanced_quantile` を指定でき、1〜60日の中央値予測、予測価格、下振れ / 上振れレンジ、検証指標、信頼度、注意点を返す。
+- `POST /forecast/evaluate`で`adapter=advanced_quantile`を指定でき、固定上限のない正のhorizonの中央値予測、予測価格、下振れ / 上振れレンジ、検証指標、信頼度、注意点を返す。
 - Cockpit の価格・予測チャートと予測カード / 詳細表で `advanced_quantile` が `高度予測: レンジモデル` として確認でき、チャート上では薄い帯で下振れ〜上振れの参考幅と右側の予測拡大図を確認できる。
 - adapter registry により、今後の tree / GBDT adapter 追加時の接続箇所が限定される。
 - 通常 tests は network / cloud API / live provider に依存しない。
@@ -1817,7 +1830,7 @@ Streamlit / Ranking 接続方針:
 
 完了条件:
 
-- `POST /forecast/evaluate` で `adapter=advanced_tree_sklearn` を指定でき、1〜60日の予測変化率、予測価格、検証指標、信頼度、特徴量重要度、注意点を返す。
+- `POST /forecast/evaluate`で`adapter=advanced_tree_sklearn`を指定でき、固定上限のない正のhorizonの予測変化率、予測価格、検証指標、信頼度、特徴量重要度、注意点を返す。
 - Cockpit の価格・予測チャート、カード、詳細表で `高度予測: ツリーモデル` として確認できる。
 - Ranking の高度予測補助欄は登録済み adapter の共通 horizon consensus を参考値として保持する。後続 closeout 前はランキング順位を変更しない。
 - 通常 tests は network / cloud API に依存しない。
@@ -1841,7 +1854,7 @@ Streamlit / Ranking 接続方針:
 
 完了条件:
 
-- `POST /forecast/evaluate` で `adapter=advanced_gbdt_sklearn` を指定でき、1〜60日の予測変化率、予測価格、検証指標、信頼度、特徴量感度、注意点を返す。
+- `POST /forecast/evaluate`で`adapter=advanced_gbdt_sklearn`を指定でき、固定上限のない正のhorizonの予測変化率、予測価格、検証指標、信頼度、特徴量感度、注意点を返す。
 - Cockpit の価格・予測チャート、カード、詳細表で `高度予測: ブースティングモデル` として確認できる。
 - Ranking の高度予測補助欄は登録済み adapter の共通 horizon consensus を参考値として保持する。後続 closeout 前はランキング順位を変更しない。
 - 通常 tests は network / cloud API に依存しない。
@@ -1908,8 +1921,8 @@ Ranking logic finalization 方針:
 - 高度予測モデルの出力は、銘柄コックピットとランキングで既存 Forecast / direction signal と読み分けられる。
 - 予測は売買判断の主体にせず、スコアやリスクと合わせて確認する材料として扱う。
 - `advanced_linear` adapter が追加され、Ridge / ElasticNet の少なくとも Ridge が使える。
-- 1〜60 trading day forward return の予測、walk-forward validation、validation metrics、confidence、feature contribution summary が返る。
-- backend adapter / advanced forecast consensus は実装済み。`POST /forecast/evaluate` では `adapter=advanced_linear` / `advanced_tree_sklearn` / `advanced_gbdt_sklearn` / `advanced_quantile` 指定時に 1〜60日の高度予測、予測変化率、予測価格、信頼度、検証指標、特徴量要約またはレンジ、注意点を返す。Streamlit 銘柄コックピットでは共通 horizon の `AI予測インサイト` を価格・予測チャートの主役にし、初期表示は実績価格、統合予測線、予測レンジ帯、右側の `予測スコープ`、結論カードに絞る。カードは中心予測（高度予測モデルの統合結果）を結論直下に主表示し、下振れ予測 / 上振れ予測、予測価格、予測レンジ、モデル合意度、予測ばらつき、信頼度理由、注意点、予測期間を出す。個別高度モデルカードは常時表示し、検証指標と単純予測 baseline 比較は折りたたみ配下で確認する。高度予測モデル / 単純予測モデル線はグループチェックでチャートに追加でき、表示後は固定色のチャート内凡例クリックで個別系列を薄くできる。初期チャートと主要モデルカードから naive / moving-average / momentum は外し、単純予測は詳細確認用の baseline として残す。Ranking では取得期間から決まる同じ horizon の高度予測 consensus を補助列として保持し、表示テーブル / 選択候補 breakdown / score detail / CSV export で確認できる。`AI予測インサイト` から派生した上昇 / 下振れ警戒は通常の上昇気配 / 下降警戒へ25%までブレンドし、AI総合では上昇 / 下振れ警戒 / 信頼スコアを低信頼時に中立寄せしながら控えめに加味する。
+- 固定上限のない正のtrading-day forward return予測、walk-forward validation、validation metrics、confidence、feature contribution summaryが返る。
+- backend adapter / advanced forecast consensusは実装済み。`POST /forecast/evaluate`では4adapter指定時に固定上限のない正のhorizonの高度予測を返し、省略時は取得barから自動計算する。Streamlit銘柄コックピットでは共通horizonの`AI予測インサイト`を価格・予測チャートの主役にし、初期表示は実績価格、統合予測線、予測レンジ帯、右側の`予測スコープ`、結論カードに絞る。カードは中心予測（高度予測モデルの統合結果）を結論直下に主表示し、下振れ予測 / 上振れ予測、予測価格、予測レンジ、モデル合意度、予測ばらつき、信頼度理由、注意点、予測期間を出す。個別高度モデルカードは常時表示し、検証指標と単純予測baseline比較は折りたたみ配下で確認する。高度予測モデル / 単純予測モデル線はグループチェックでチャートに追加でき、表示後は固定色のチャート内凡例クリックで個別系列を薄くできる。初期チャートと主要モデルカードからnaive / moving-average / momentumは外し、単純予測は詳細確認用のbaselineとして残す。Rankingでは取得期間から決まる同じhorizonの高度予測consensusを補助列として保持し、表示テーブル / 選択候補breakdown / score detail / CSV exportで確認できる。`AI予測インサイト`から派生した上昇 / 下振れ警戒は通常の上昇気配 / 下降警戒へ25%までブレンドし、AI総合では上昇 / 下振れ警戒 / 信頼スコアを低信頼時に中立寄せしながら控えめに加味する。
 - Phase 23 closeout では、単純予測モデルが Cockpit の通常チャート初期表示から外れ、高度予測モデル群 / `forecast_consensus` / 信頼度 / レンジ / 検証指標が主表示になっている。Ranking 主要評価への反映は、上昇気配 / 下降警戒の小さなブレンドとAI総合に組み込み済み。Ranking UI には `今回のランキング条件` カードを追加し、評価方針、短い説明、主な観点、共通予測日数、AI総合の重みグループ、下降警戒系は低いほど良いこと、AI予測は順位を直接支配しないことを明示する。2026-06-18 に `AI総合` 重みを 30/30/25/10/5 へ調整し、表示名 `安定成長` と主要方針の重み差を反映済み。
 - README または roadmap に Advanced Forecast Slice 1 として記録されている。
 
@@ -2388,16 +2401,16 @@ UI要件:
 
 ### 5.19 🟨 Phase 28: LLM Interpretation Across SMAI Screens
 
-状態: 🟨 **MVP済み / 継続拡張**。Phase 28-A Cockpit `AI解釈メモ` MVP は実装済み。Ranking / 投資レーダー / News / Research Summary / Decision Report への展開は後続。
+状態: 🟨 **MVP済み / 継続拡張**。Phase 28-A Cockpit、28-B Ranking、28-C Investment Radar、28-D News screen MVP は実装済み。Research Summary / Decision Report への展開は後続。
 
 目的: LLM を Copilot だけでなく、Cockpit、Ranking、投資レーダー、News、Research Summary、Decision Report の読み解き支援に広げる。
 
 Subphases:
 
 - 28-A Cockpit LLM reflection: 実装済み。Cockpit の価格、Forecast / AI予測インサイト、Investment Score、Research Evidence、`AI材料分析` を圧縮し、`/api/v1/context-answer` の `task_type=cockpit_interpretation` で注目点、強気 / 弱気材料、矛盾・不確実性、追加確認を整理する。
-- 28-B Ranking: 上位理由、注意点、効いている指標、sector comparison、deep-dive 候補を説明する。ランキング順位は変更しない。
-- 28-C Investment Radar: market / sector mood、news-symbol links、today's themes、deep-dive hints をまとめる。
-- 28-D News screen: news list ではなく投資確認に使える整理として、impact direction / horizon、related sectors、noise filtering、evidence-backed summary、Cockpit handoff を表示する。
+- 28-B Ranking: 実装済み。現在のRanking結果から上位5候補、主要指標、注意点、データ品質、候補集合内sector comparisonだけをbounded contextへコピーし、明示実行時に共通する強み / 注意点、効いている指標、sectorの見方、候補別の読み方、次の確認事項を説明する。`ranking_interpretation.v1` の各textは根拠ID必須で、候補順・順位・score・Forecastを変更しない。
+- 28-C Investment Radar: 実装済み。28-C1の既存`radar_interpretation.v1`は明示取得した1候補のNews / local RAG根拠を整理する。28-C2の`radar_overview_interpretation.v1`は画面全体について、最大8 sectionのbounded contextから取得済み候補集合の値動き、最大4 sector、最大3 theme、news-symbol links、最大2 deep-dive候補を整理する。既定disabledかつ明示実行だけで、stale / missing market snapshotから方向を生成せず、macro proxyを個別候補にしない。
+- 28-D News screen: 実装済み。`news_interpretation.v1`は保存済みNews snapshotを最大8 sectionへ圧縮し、最大4材料について事業・業績へのimpact direction候補と確認horizon、最大4 related sector、鮮度・重複・入力上限外のnoise、最大3 Cockpit handoffを整理する。impact directionは株価方向ではなく、既定disabledかつ明示実行だけである。
 
 非ゴール:
 
@@ -2408,6 +2421,9 @@ Subphases:
 
 - 各画面で LLM あり / なしの fallback 表示が成立する。
 - 28-A では `live` / `fallback` / `disabled` / `validation_error` 表示、cache metadata、missing fields、warning、deterministic fallback を実装済み。
+- 28-B では既定disabled、明示実行のみ、`user_id + context_hash` のsession state分離、live成功結果だけの6時間atomic cache、未知の根拠ID / 候補 / 数値 / 日付 / 助言表現の全payload拒否、Gateway / schema失敗時のdeterministic fallbackを実装済み。
+- 28-C2 では既定disabled、明示実行のみ、custom user別profile cache、default userのsession-only結果、`user_id + context_hash`分離、stale市場値除外、未知のcontext / citation / sector / theme / candidate / symbol / 数値 / 日付と助言・過剰一般化表現の全payload拒否、deterministic fallbackを実装済み。Overview実行はNews更新、価格取得、RAG検索を開始しない。
+- 28-D では保存済みNews snapshotだけを使い、既定disabled、明示実行、`user_id + context_hash`分離、custom user別live-only 6時間cache、default user session-only、未知のcontext / material / citation / sector / candidateと助言・株価方向表現の全payload拒否、deterministic fallbackを実装済み。生成とCockpit handoffはNews更新、価格取得、RAG検索を開始しない。
 - News / Research / Forecast / Ranking / Report の説明が矛盾しない。
 - 通常 tests は fixture / mock で deterministic に通る。
 
@@ -2448,9 +2464,9 @@ Subphases:
 
 - Phase 30-A: Assistant State Context Builder、Action Catalog、Tool Plan schema、deterministic Tool Plan、Plan Validation、Assistant UI の `次にできること` 表示を実装する。実行はしない。
 - Phase 30-B: Tool Plan から Ranking / Cockpit / News への安全な navigation を接続する。実装済み。navigation は同一アプリ内 `smai_page` link として扱い、外部取得や重い処理は走らせない。
-- Phase 30-C: AI調査更新、ニュース更新、確認レポート作成、ランキング作成などの safe actions をユーザー確認付きで接続し、action result を表示する。`create_decision_report` と `update_research` は接続済み。Action Execution Layer、`AssistantActionResult`、session-local audit、確認UI、結果カードを追加し、確認レポート成功時は既存Decision Report下書きプレビュー / 保存導線に接続する。`update_research` は既存AI調査の外部Research fetch経路を確認後だけ呼び、取得件数 / 資料別件数 / 注意点 / 未取得元だけを結果カードに出す。`refresh_news` / `create_ranking` は後続接続。
+- Phase 30-C: AI調査更新、ニュース更新、確認レポート作成、ランキング作成などの safe actions をユーザー確認付きで接続し、action result を表示する。`create_decision_report`、`update_research`、`refresh_news` は接続済み。News更新は既存refresh/cache経路を確認後だけ呼び、成功 / 前回データ利用 / 失敗と、件数 / カテゴリ / JST更新時刻だけを表示する。`create_ranking` は後続接続。
 - Phase 30-D: Ranking -> Cockpit -> Research -> Report の guided workflow を、各ステップ確認付きで扱う。deterministic `AssistantGuidedWorkflow` と `確認フロー` UIを追加し、Ranking / Cockpit / Report intentで複数ステップの確認手順を表示する。navigation は画面遷移だけ、`update_research` / `create_decision_report` は既存の確認カード経由だけで実行し、ランキング作成・価格取得・外部取得・レポート作成は勝手に走らせない。
-- Phase 30-E: Gateway 経由の LLM Tool Planner を optional にし、available actions 限定、schema validation、safety validation、deterministic fallback を必須にする。実装済み。`assistant.llm_planner.enabled=false` が既定で、Gateway `/api/v1/assistant/tool-plan` の JSON 案は親SMAI側で `AssistantToolPlan` / `AssistantGuidedWorkflow` に変換後、unknown action、未確認外部取得、unsafe wording、`create_ranking` / `refresh_news` などを検証してから既存 UI に採用する。
+- Phase 30-E: Gateway 経由の LLM Tool Planner を optional にし、available actions 限定、schema validation、safety validation、deterministic fallback を必須にする。実装済み。`assistant.llm_planner.enabled=false` が既定で、Gateway `/api/v1/assistant/tool-plan` の JSON 案は親SMAI側で `AssistantToolPlan` / `AssistantGuidedWorkflow` に変換後、unknown action、未確認外部取得、unsafe wording、`create_ranking` などを検証してから既存 UI に採用する。`refresh_news`は確認必須actionとして許可する。
 - Phase 30-F: fixture による Agent Evaluation Harness を追加済み。raw LLM planner候補、採用後planner states、deterministic Tool Plan / Guided Workflowを評価し、unknown action、confirmation不足、unsafe wording、unsupported ready action、missing material、Gateway timeout / malformed fallbackをpytestで回帰確認する。
 - Phase 30-G: ユーザー承認済み範囲内だけで、限定的な半自動 workflow を扱う。30-G1では `AssistantWorkflowSession` / `workflow_runtime` を追加し、validation gate通過済み Guided Workflow だけを session-local state machine 化する。既存確認カードで1 actionずつ実行し、`update_research` 成功・一部成功後は `create_decision_report` を確認待ちにするが自動実行しない。失敗時はsessionをfailedにしてTool Plan fallbackの確認提示も止める。30-G2では active session のstep skip / workflow cancel、failed session のretry / existing-materials recovery / cancel をUI接続する。
 
@@ -2634,6 +2650,15 @@ Markdown UTF-8 check:
 
 ## 8. Open Items
 
+- 大規模リファクタリングR0〜R6は`Documents/46_Large_Scale_Refactoring_Plan.md`の初期完了gateを満たした。
+  Ranking / Cockpit application flow、Research use case、Copilot / News / CSS、package API / import safetyを
+  分離し、R6の逆依存・cycle・module/function growth監査を通常変更の継続gateとして運用する。
+  Frontend Usability F1 / F2も2026-09-08に実施済みで、F2は主要判断語、Rebalanceの結果順、
+  report保存ラベルを統一した。以後は実画面で再現した課題だけを局所修正する。
+  Phase 35 / 36とsealed Forecast auditの成熟待ちは観測トラックであり、構造改善を止めない一方、
+  採用gate通過前の数値、score、順位、runtime weight変更を許可しない。Notification N6はuser / port境界が
+  固定された機能からmanual / dry-run、opt-in schedulerの順に実データへ接続する。
+
 - `SMAI LLM Factor` の validation report 結果を、実 LLM/Gateway 接続後の再検証や optional integration 判断にどう使うか
 - `SMAI LLM Factor` を Assistant / Copilot 説明機能と分離したまま、実 LLM/Gateway 接続をどの prompt / schema boundary で進めるか
 - Gateway / Copilot 実接続を、LLM Factor の schema 基盤後にどの範囲で接続するか
@@ -2662,6 +2687,58 @@ Markdown UTF-8 check:
 
 進捗: 明示live取得した23銘柄・28,529 daily barsで20/60営業日のrolling-origin評価を完了。linear外挿clip v1によりconsensus RMSEは20日24.0%、60日48.4%改善し、方向一致率を維持したため採用。consensus weight候補は1% gate未達または悪化で保留。20日GBDT / quantile parameter候補はaggregate gate通過だがgroup安定性未確認のためshadowに留める。通常Ranking weight、他adapter既定parameter、API/UIは変更しない。
 
+2026-07-20追加: runtimeの予測期間は固定20日 / 60日と60日上限を外し、取得期間の平日数または
+取得後の実bar数、coverage、約12個の非重複target窓から決定する。Cockpitは実bar、Rankingは
+比較可能性を守る共通指定期間を使う。高度予測adapterとAPIは正のhorizonを固定上限なしで受理し、
+60日超は従来監査外warningを表示する。これは予測期間contractの変更であり、監査不通過modelの
+runtime採用ではない。次の評価は20 / 60固定だけでなく、自動選択horizon帯と`effective_points / horizon`
+別にpurged walk-forward、方向、range coverage、subgroupを監査する。
+
+2026-07-20追加: `horizon_validation_router_v1`をruntime高度予測へ接続した。price centerは
+`advanced_quantile`を50%以上のanchorとし、30日以下はorigin以前のquantile比1% RMSE gateを通過したtree / GBDTを
+最大2本、31〜60日は最大1本だけ追加する。60日超はquantile単独、confidence lowへ縮退する。
+direction headは60日以内で従来4adapter Consensusを保持し、中心returnとは別fieldで評価する。
+固定2cohortのhistorical safety regressionでは、統合validation 132点/horizonのRMSEを20日12.56%・
+60日6.68%、統合audit 126点/horizonを3.37%・7.17%改善した。旧direction returnは516/516点一致し、
+10点以上かつ相対10%超・絶対0.005超の重大subgroup劣化は0件だった。過去に不採用とした固定profile、
+適応weight、残差Ridge、横断GBDT、LLM Factorはruntimeへ接続しない。60日超と補間horizonの後日監査を
+継続課題とする。
+
+2026-07-20追加: 長期confidenceを20 / 40 / 60 / 80 / 100 / 120日へ拡張し、固定2 validation群
+132点/horizon、固定2 audit群126点/horizonでrange coverageを含めて再監査した。80 / 100 / 120日の
+方向一致率はvalidation 56.06% / 55.30% / 55.30%、audit 57.14% / 57.94% / 57.14%だったが、price
+centerはzero baselineをvalidation / auditの両方で安定して改善せず、60%想定range coverageもaudit
+40.48% / 36.51% / 37.30%だった。validationで選んだrange 1.50倍はaudit proper interval score改善が
+0.06% / 0.33% / 0.72%で1% gate未達のため不採用。中心confidence lowを維持し、61〜120日の方向だけ
+Quantile内部検証medium以上なら最大mediumとする`role_separated_confidence_v1`を採用した。あわせて
+実ニュース・IRのfirst archived timeを保存するlocal archiveと、LLMが中心returnを変更できない
+confidence / range shadow evaluatorを実装した。初回live 113件は未成熟のためruntime未接続。
+
+2026-07-20追加: 60%想定rangeのcoverage不足に対し、中心・方向を変更しない
+`bounded-normalized-cqr-temporal-gate-v1`を評価専用で実装した。targetがorigin以前に成熟した履歴だけを使い、
+market / asset type / regime、asset type、horizon pooledの階層fallback、最大1.50倍相当の上限、履歴内の
+時間順proper-score gateを設けた。44 calibration symbol・792点から、非重複42 audit symbol・756点を
+20〜120日でhistorical replayした。最終候補は60日proper scoreを0.68%改善しただけで1% gate未達、
+他horizonは0.79〜3.91%悪化し、ETF 40 / 60日も約10%悪化した。runtime rangeへ接続せず、次の新暦期間 /
+新symbol sealed auditまで現行rangeを維持する。詳細は
+`Documents/43_Rolling_Conformal_Interval_Calibration_Report.md`。
+
+2026-07-20追加: 後日の新暦期間監査を実際に開始できるよう、`forecast-sealed-audit-v1`のbackend基盤を
+追加した。symbol / horizon / policy / gateを予測前に固定するmanifest、現在時点のConsensusと入力bar hashを
+保存する追記専用prediction、同一providerの日足がhorizon本進んだ後だけ付与できるoutcomeをSQLiteへ分離する。
+同一originの上書き、古いoriginの後付け、target観測後capture、origin価格改訂、policy不一致、DB payload改変は
+fail-closedとする。成熟pointは既存`ForecastValidationPoint` CSVへexportできるが、100件/horizon到達までは
+評価不足であり、runtime model / rangeを変更しない。詳細は
+`Documents/44_Forecast_Sealed_Audit_Backend.md`。
+
+同日、固定60symbolの最新74,355日足を取得し、全件eligible・共通origin 2026-07-17を確認して、
+6 horizon・360 predictionの新暦期間監査を開始した。全targetは未成熟である。SQLite / foreign key / 全行hashの
+一括verify、atomic online backup、hash付きprediction / outcome JSONL exportも追加し、成熟前証拠を保全する。
+
+さらに、固定cohortの全symbol / metadata / bar contractが揃わないlive snapshotをDB更新前に拒否し、重大成熟異常時の
+outcome追記をall-or-none、capture候補計算を全件成功後の一括追記とするrun-once backendを追加した。60銘柄の
+保存済みsnapshot再生では既存360件をskip、pending 360件を維持し、verify / export / backupを一括完了した。
+
 成果物:
 
 - `forecast_model_evaluation_summary.md`
@@ -2681,15 +2758,65 @@ Markdown UTF-8 check:
 
 2026-07-10実績: Phase 33と非重複の66銘柄・最大10年・160,555日足を、固定hashで調整23 / 検証22 / 監査19へ銘柄分離した。極端な価格不連続2銘柄を品質gateで除外し、底打ち・蓄積形状へhigher-lowまたは出来高回復確認を追加した。封印監査群では成功平均63.96、失敗平均51.37、Top10狙い形状10/10だったが、Top10成功3/10で目標未達。追加調整は監査群への過学習となるため停止し、次回は新規銘柄・新規期間で継続する。詳細は`reports/phase34_sprint_summary.md`。
 
+2026-07-19追加実績: 非重複71銘柄・88,044日足を全件取得し、既存の評価可能62銘柄と合わせて
+133銘柄を同じ750 bars / 20・60日 / 最大3 originsで比較した。旧モデルを含む比較では、
+20日中心値は`advanced_quantile`または`moving_average_3`、60日は`moving_average_3`が有力だが、
+単一modelはRMSEと方向一致率を全cohortで同時に改善しなかった。regime-gated候補はgate未通過。
+2026-07-19にhorizon別の保守的calibrationをevaluation-onlyで実装・検証した。20日をconsensus
+30% + `moving_average_3` 70%、60日を`moving_average_3` 100%にtuningだけで固定し、overall
+RMSEはvalidation / auditの両方で改善した。ただし20日downtrend validation群が10.92%悪化して
+subgroup gate未通過となったため、runtimeへ接続しない。profileを固定し、過去評価と非重複の
+60symbolへ再調整なしで適用した直近再現は20日14.96%、60日7.42%改善してgateを通過したが、
+2021年末cutoffの履歴再現はETF・60日が19.08%悪化してsubgroup gate未通過となった。全体平均だけで
+2023年末cutoffもETF・60日27.18%、downtrend・60日36.70%悪化して不通過だった。3期間、
+2019〜2026年、重複なし1,074評価点へ広げても時期・asset type・regime依存が残る。全体平均だけで
+採用せず、Cockpit / Ranking / Forecast consensusは変更しない。次は後日の新暦期間監査を待ち、
+LLM材料scoreは実ニュース履歴が揃うまでconfidence / range候補に限定する。詳細は
+`Documents/40_Forecast_Model_Selection_Report.md`。
+
+同日にpoint-in-time適応型weightも評価専用で実装した。既存60symbol・1,440点をdevelopment
+historyとし、全既存cohortと非重複の新規40symbolを取得、39symbol・936点を監査した。各originで
+target確定済みlabelだけを使い、古いoriginでweightを選択、新しい内部originはgate専用とした。
+20日RMSEは4.95%改善したが、60日は0.53%悪化し、weight採用率も47.01%で50% gate未達だった。
+同一監査では固定profileが20日8.11%、60日2.46%改善したが、過去年代のsubgroup失敗が残るため
+固定型・適応型ともruntime不採用とする。監査結果で閾値を緩めず、次の採用判定は後日の新暦期間を
+使う。
+
 ## Phase 35: 既存モデル活用による上向き兆候改善
 
-consensus confidence、model disagreement、advanced quantileの下振れrange、linear/tree/GBDTの方向一致を上向き余地と下落安全性へ接続する。信頼度が低い場合のscore上限、相対強度・チャート形状特徴量を検討し、新規classifierは原則追加しない。
+状態: 🟨 **Phase 35-A 評価専用slice実装 / runtime採用保留**
 
-成果物は`upward_signal_forecast_integration.md`、`upward_signal_model_contribution_cases.csv`、`upward_signal_confidence_adjustments.md`。
+consensus confidence、model disagreement、advanced quantileの下振れrange、linear/tree/GBDTの方向一致を上向き余地と下落安全性へ接続する。信頼度が低い場合のscore上限、相対強度・チャート形状特徴量を検討し、新規classifierは原則追加しない。Phase 35-Aでは、既存のForecast consensusまたはRanking行からこれらの根拠を読み取り、上向き兆候との比較用スコア、警告、confidence ceiling候補を評価専用contractとして出力する。既存validation pointsから同一originのadapter群を再構成するpoint-in-time寄与ケースと、horizon / market / asset type / regime / confidence / disagreement別の採用判断用集計を追加した。実績returnは評価ラベルに限定し、通常Ranking、Forecast API/UI、runtime weightは変更しない。
+
+成果物は`upward_signal_forecast_integration.md`、`upward_signal_model_contribution_cases.csv`、`upward_signal_confidence_adjustments.md`、`upward_signal_forecast_validation_summary.csv`。既存`forecast_model_validation_points.csv`へ適用するnetwork-free runnerは`tools/evaluate_upward_signal_forecast_integration.py`。
 
 ## Phase 36: LLM材料評価 性能評価試験
 
+状態: 🟨 **Point-in-Time収集run実装 / target成熟・live比較待ち**
+
 上向き兆候上位10件でLLMなし/ありを比較し、悪材料、配当罠、関連度、false positive、latency、failure、cache hitを評価する。`llm_material_eval_cases.csv`、`llm_material_eval_summary.md`、`llm_false_positive_reduction.md`、`llm_ranking_latency_report.md`、`llm_adoption_decision.md`を出力し、順位補正、バッジ限定、不採用を判断する。
+
+`backend/llm_factor/material_evaluation.py` と `tools/evaluate_llm_material_assessment.py` は、point-in-timeのラベル付きcase CSVを検証し、上記5成果物をnetwork-freeで生成する。false positive削減、positive候補維持率、adverse material / dividend trapのラベル精度、latency、failure、cache hitを集計する。完了30件・評価日3日未満はevidence不足、failure率5%超は不採用とし、良好な場合でも `badge_only_candidate` までに限定する。rank / score correctionは常にfalseであり、live LLMや外部材料取得はこのsliceに含めない。
+
+2026-07-20追加: `backend/llm_factor/point_in_time.py` に、公表時刻・利用可能時刻・保存時刻を
+分離したevent/evidence contract、最初の取引判断時刻への割当、future / late archive / anchor自身 /
+重複 / 別銘柄 / peer上限の除外、20日embargo付きhorizon別市場残差label、matured targetかつ有効引用
+だけで更新するbounded Source Memoryを実装した。Source Memoryはneutral prior 0.5、kappa 30、
+utility clip 0.20、lambda 0.30で、static relevanceへの最大寄与を0.06に制限する。実archiveがない
+現段階ではruntimeへ接続せず、synthetic fixtureを実精度として扱わない。
+
+同時に、同一originの予測乖離・分散・横断percentile rankを使う小規模残差GBDTを評価専用で
+実装した。60symbol・1,440点のdevelopmentから、完全非重複52symbol・1,248点を監査した結果、
+固定anchor比20日1.96%、60日1.31%悪化した。別の非重複39symbol・936点でも2.60% / 2.68%
+悪化し、runtime不採用とした。結果に合わせた再調整を行わず、次は実point-in-time archiveの新規蓄積と
+Source Memoryなし/ありのprequential ablationへ進む。詳細は
+`Documents/41_Point_In_Time_LLM_Forecast_Design.md`。
+
+実材料archiveとsealed Forecastを結合するrun-once backendも追加した。材料とsignalはhash検証、file lock、
+atomic replace、検証済みbackupを備え、同一判断時点のsignal上書きを拒否する。各Forecast origin以前に公開・利用可能・
+初回保存された銘柄一致材料だけをGatewayへ渡し、引用を実record IDへ結合してconfidence / range専用shadow signalへ
+変換する。初回runはForecast origin 2026-07-17より材料保存開始が後だったためeligible 0件、Gateway呼び出し0回で
+正常完了した。次は新しいoriginとtarget成熟を待ち、100成熟case/horizonのgate前にはruntimeへ接続しない。
 
 ## Phase 37: 本気分析モード 実装・限定融合
 

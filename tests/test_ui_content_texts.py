@@ -23,6 +23,8 @@ def test_ui_content_catalogs_are_importable():
     assert symbol_texts.SYMBOL_UNIVERSE_DETAIL_LABELS
     assert common_texts.MARKET_DATA_PERIOD_PRESETS
     assert research_texts.RESEARCH_STATUS_WITH_EVIDENCE == "根拠あり"
+    assert "ハイブリッド検索" in research_texts.RESEARCH_RETRIEVAL_MODE_HYBRID
+    assert "キーワード根拠" in research_texts.RESEARCH_RETRIEVAL_FALLBACK_NOTE
 
 
 def test_score_texts_include_direction_signal_labels():
@@ -31,9 +33,9 @@ def test_score_texts_include_direction_signal_labels():
 
 
 def test_score_texts_keep_cockpit_score_forecast_and_risk_guardrails():
-    assert "売買指示ではありません" in score_texts.SCORE_TEXTS["investment_score"].description
-    assert "将来の保証ではありません" in score_texts.SCORE_TEXTS["forecast_return_pct"].description
-    assert "安全保証ではありません" in score_texts.SCORE_TEXTS["risk"].description
+    assert "比較の目安" in score_texts.SCORE_TEXTS["investment_score"].description
+    assert "直近終値" in score_texts.SCORE_TEXTS["forecast_return_pct"].description
+    assert "警戒材料" in score_texts.SCORE_TEXTS["risk"].description
 
 
 def test_ui_modules_reference_content_catalogs():
@@ -67,8 +69,19 @@ def test_ranking_texts_keep_criteria_confidence_and_product_guardrails():
     assert "売買推奨ではなく" in guide_rows["評価方針"]["読み方"]
     assert ranking_texts.RANKING_SCORE_FIELD_LABELS["screening_score"] == "基礎評価"
     assert ranking_texts.RANKING_SCORE_FIELD_LABELS["data_quality_score"] == "データ信頼度"
-    assert ranking_texts.RANKING_SCORE_FIELD_LABELS["research_score"] == "Research確認材料"
+    assert ranking_texts.RANKING_SCORE_FIELD_LABELS["research_score"] == "根拠資料"
     assert ranking_texts.RANKING_PURPOSE_LABELS["risk_adjusted"] == "安定成長"
+
+
+def test_common_table_texts_translate_rebalance_side_for_display_only():
+    rows = common_texts.user_facing_table_rows(
+        [{"symbol": "AAPL", "side": "BUY"}, {"symbol": "7203.T", "side": "SELL"}]
+    )
+
+    assert rows == [
+        {"銘柄コード": "AAPL", "売買": "買い"},
+        {"銘柄コード": "7203.T", "売買": "売り"},
+    ]
 
 
 def test_major_ui_code_does_not_directly_use_ng_investment_advice_terms():

@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Any
 
+from backend.assistant.action_execution_validation import validate_action_for_execution
 from backend.assistant.action_result import AssistantActionResult, safe_action_error_message
 from backend.assistant.context_builder import SMAIAssistantContext
+from backend.assistant.news_action_execution import execute_news_refresh
 from backend.assistant.tool_registry import AssistantActionSpec, get_assistant_action
 from backend.assistant.tools import AssistantToolLayer, AssistantToolResult
 from backend.reporting import DecisionReportContext, render_decision_report_markdown
@@ -21,9 +23,11 @@ class AssistantActionExecutor:
         *,
         tool_layer: AssistantToolLayer | None = None,
         research_fetcher: Callable[..., Any] | None = None,
+        news_refresher: Callable[..., Any] | None = None,
     ) -> None:
         self._tool_layer = tool_layer or AssistantToolLayer()
         self._research_fetcher = research_fetcher
+        self._news_refresher = news_refresher
 
     def execute(
         self,
@@ -44,7 +48,7 @@ class AssistantActionExecutor:
                 error_code="unknown_action",
                 started_at=started_at,
             )
-        validation = _validate_action_for_execution(
+        validation = validate_action_for_execution(
             action=action,
             confirmed=confirmed,
             started_at=started_at,
@@ -64,6 +68,13 @@ class AssistantActionExecutor:
                     action=action,
                     context=context,
                     payload=payload or {},
+                    started_at=started_at,
+                )
+            if action.action_id == "refresh_news":
+                return execute_news_refresh(
+                    action=action,
+                    context=context,
+                    news_refresher=self._news_refresher,
                     started_at=started_at,
                 )
             return _result(
@@ -98,7 +109,22 @@ class AssistantActionExecutor:
         started_at: datetime,
     ) -> AssistantActionResult:
         report_context = _report_context_from_payload(payload)
-        symbol = _symbol_for_action(context=context, report_context=report_context, payload=payload)
+        symbol, target_error = _symbol_for_action(
+            context=context,
+            report_context=report_context,
+            payload=payload,
+        )
+        if target_error:
+            return _result(
+                action_id=action.action_id,
+                status="validation_error",
+                title="確認レポートを作成できませんでした",
+                summary="確認した対象と現在の材料が一致しません。",
+                error_code=target_error,
+                started_at=started_at,
+                requires_followup=True,
+                followup_actions=["open_cockpit", "summarize_next_checks"],
+            )
         if not symbol:
             return _result(
                 action_id=action.action_id,
@@ -189,7 +215,22 @@ class AssistantActionExecutor:
         payload: Mapping[str, Any],
         started_at: datetime,
     ) -> AssistantActionResult:
-        symbol = _symbol_for_action(context=context, report_context=None, payload=payload)
+        symbol, target_error = _symbol_for_action(
+            context=context,
+            report_context=None,
+            payload=payload,
+        )
+        if target_error:
+            return _result(
+                action_id=action.action_id,
+                status="validation_error",
+                title="AI調査を更新できませんでした",
+                summary="確認した対象と現在の材料が一致しません。",
+                error_code=target_error,
+                started_at=started_at,
+                requires_followup=True,
+                followup_actions=["open_cockpit", "summarize_next_checks"],
+            )
         if not symbol:
             return _result(
                 action_id=action.action_id,
@@ -455,55 +496,6 @@ def _research_related_keywords(
     return _dedupe_strings([item for item in candidates if item])[:4]
 
 
-def _validate_action_for_execution(
-    *,
-    action: AssistantActionSpec,
-    confirmed: bool,
-    started_at: datetime,
-) -> AssistantActionResult | None:
-    if action.is_destructive:
-        return _result(
-            action_id=action.action_id,
-            status="not_available",
-            title="この操作は実行できません",
-            summary="安全境界を超える操作はSMAIアシスタントから実行できません。",
-            error_code="destructive_action",
-            started_at=started_at,
-        )
-    if not action.enabled:
-        return _result(
-            action_id=action.action_id,
-            status="not_available",
-            title="この操作は現在利用できません",
-            summary=action.disabled_reason or "現在の画面では利用できない操作です。",
-            error_code="disabled_action",
-            started_at=started_at,
-        )
-    if action.requires_confirmation and not confirmed:
-        return _result(
-            action_id=action.action_id,
-            status="skipped",
-            title="実行前確認が必要です",
-            summary="ユーザー確認がないため、操作は実行していません。",
-            error_code="confirmation_required",
-            started_at=started_at,
-            requires_followup=True,
-            followup_actions=["summarize_next_checks"],
-        )
-    if action.is_external_fetch and not confirmed:
-        return _result(
-            action_id=action.action_id,
-            status="skipped",
-            title="外部取得の確認が必要です",
-            summary="外部取得はユーザー確認後にだけ実行します。",
-            error_code="confirmation_required",
-            started_at=started_at,
-            requires_followup=True,
-            followup_actions=["summarize_next_checks"],
-        )
-    return None
-
-
 def _report_tool_results(
     *,
     tool_layer: AssistantToolLayer,
@@ -630,21 +622,33 @@ def _symbol_for_action(
     context: SMAIAssistantContext,
     report_context: DecisionReportContext | None,
     payload: Mapping[str, Any],
-) -> str:
-    candidates = [
-        payload.get("symbol"),
-        context.page_state.get("selected_symbol"),
-        context.page_state.get("active_symbol"),
-        context.page_state.get("symbol"),
-        context.metadata.get("symbol"),
-    ]
+) -> tuple[str, str | None]:
+    payload_symbol = _normalize_symbol(payload.get("symbol"))
+    context_symbols = _normalized_symbols(
+        (
+            context.page_state.get("selected_symbol"),
+            context.page_state.get("active_symbol"),
+            context.page_state.get("symbol"),
+            context.metadata.get("symbol"),
+        )
+    )
+    report_symbols: set[str] = set()
     if report_context is not None:
-        candidates.extend(section.source.symbol for section in report_context.sections)
-    for candidate in candidates:
-        symbol = _normalize_symbol(candidate)
-        if symbol:
-            return symbol
-    return ""
+        report_symbols = _normalized_symbols(
+            section.source.symbol for section in report_context.sections
+        )
+
+    known_symbols = context_symbols | report_symbols
+    if len(known_symbols) > 1:
+        return "", "target_mismatch"
+    if payload_symbol and known_symbols and payload_symbol not in known_symbols:
+        return "", "target_mismatch"
+    known_symbol = next(iter(known_symbols), "")
+    return payload_symbol or known_symbol, None
+
+
+def _normalized_symbols(candidates: Iterable[Any]) -> set[str]:
+    return {symbol for candidate in candidates if (symbol := _normalize_symbol(candidate))}
 
 
 def _normalize_symbol(value: Any) -> str:

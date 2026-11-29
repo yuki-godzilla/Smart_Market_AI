@@ -11,10 +11,18 @@ from pydantic import Field, ValidationError
 from app.clients.ollama_client import OllamaClient, OllamaClientError
 from app.schemas.common import GatewayBaseModel, LlmMessage
 from app.schemas.context_answer import (
+    NEWS_INTERPRETATION_RESPONSE_SCHEMA_VERSION,
+    RADAR_INTERPRETATION_RESPONSE_SCHEMA_VERSION,
+    RADAR_OVERVIEW_INTERPRETATION_RESPONSE_SCHEMA_VERSION,
+    RANKING_INTERPRETATION_RESPONSE_SCHEMA_VERSION,
     ContextAnswerConfidence,
     ContextAnswerGatewayStatus,
     ContextAnswerRequest,
     ContextAnswerResponse,
+    ContextNewsInterpretation,
+    ContextRadarInterpretation,
+    ContextRadarOverviewInterpretation,
+    ContextRankingInterpretation,
     ContextReferencedSection,
     ContextSection,
 )
@@ -213,13 +221,61 @@ class ContextAnswerService:
                     else _EN_DECISION_SUPPORT_NOTE
                 ),
             )
-        llm_payload = _parse_llm_context_answer(result.answer)
-        usable_payload = _usable_llm_payload(
-            structured_payload=llm_payload,
-            plain_answer=_strip_thinking_blocks(result.answer).strip(),
-            request=request,
+        radar_payload = (
+            _parse_llm_radar_interpretation(result.answer)
+            if _is_radar_interpretation_request(request)
+            else None
         )
-        if usable_payload is None:
+        radar_overview_payload = (
+            _parse_llm_radar_overview_interpretation(result.answer)
+            if _is_radar_overview_interpretation_request(request)
+            else None
+        )
+        news_payload = (
+            _parse_llm_news_interpretation(result.answer)
+            if _is_news_interpretation_request(request)
+            else None
+        )
+        ranking_payload = (
+            _parse_llm_ranking_interpretation(result.answer)
+            if _is_ranking_interpretation_request(request)
+            else None
+        )
+        if _is_radar_interpretation_request(request):
+            usable_payload = (
+                _llm_payload_from_radar(radar_payload)
+                if radar_payload is not None
+                and _radar_payload_matches_request(radar_payload, request)
+                else None
+            )
+        elif _is_radar_overview_interpretation_request(request):
+            usable_payload = (
+                _llm_payload_from_radar_overview(radar_overview_payload)
+                if radar_overview_payload is not None
+                and _radar_overview_payload_matches_request(radar_overview_payload, request)
+                else None
+            )
+        elif _is_news_interpretation_request(request):
+            usable_payload = (
+                _llm_payload_from_news(news_payload)
+                if news_payload is not None and _news_payload_matches_request(news_payload, request)
+                else None
+            )
+        elif _is_ranking_interpretation_request(request):
+            usable_payload = (
+                _llm_payload_from_ranking(ranking_payload)
+                if ranking_payload is not None
+                and _ranking_payload_matches_request(ranking_payload, request)
+                else None
+            )
+        else:
+            llm_payload = _parse_llm_context_answer(result.answer)
+            usable_payload = _usable_llm_payload(
+                structured_payload=llm_payload,
+                plain_answer=_strip_thinking_blocks(result.answer).strip(),
+                request=request,
+            )
+        if usable_payload is None and not _is_structured_interpretation_request(request):
             try:
                 repair_messages = _quality_repair_messages(messages)
                 repair_result = self.client.chat(
@@ -281,14 +337,46 @@ class ContextAnswerService:
                 fallback=_next_checkpoints_from_sections(sections, language=request.language),
                 limit=6,
             ),
-            referenced_sections=[
-                ContextReferencedSection(
-                    section_id=section.section_id,
-                    title=section.title,
-                    source_kind=section.source_kind,
+            referenced_sections=(
+                _radar_referenced_sections(radar_payload, sections)
+                if radar_payload is not None and usable_payload is not None
+                else (
+                    _radar_overview_referenced_sections(radar_overview_payload, sections)
+                    if radar_overview_payload is not None and usable_payload is not None
+                    else (
+                        _news_referenced_sections(news_payload, sections)
+                        if news_payload is not None and usable_payload is not None
+                        else (
+                            _ranking_referenced_sections(ranking_payload, sections)
+                            if ranking_payload is not None and usable_payload is not None
+                            else [
+                                ContextReferencedSection(
+                                    section_id=section.section_id,
+                                    title=section.title,
+                                    source_kind=section.source_kind,
+                                )
+                                for section in sections
+                            ]
+                        )
+                    )
                 )
-                for section in sections
-            ],
+            ),
+            radar_interpretation=(
+                radar_payload if radar_payload is not None and usable_payload is not None else None
+            ),
+            radar_overview_interpretation=(
+                radar_overview_payload
+                if radar_overview_payload is not None and usable_payload is not None
+                else None
+            ),
+            news_interpretation=(
+                news_payload if news_payload is not None and usable_payload is not None else None
+            ),
+            ranking_interpretation=(
+                ranking_payload
+                if ranking_payload is not None and usable_payload is not None
+                else None
+            ),
             confidence=(
                 usable_payload.confidence
                 if usable_payload is not None
@@ -357,6 +445,554 @@ def _parse_llm_context_answer(answer: str) -> LlmContextAnswerPayload | None:
         return LlmContextAnswerPayload.model_validate(data)
     except ValidationError:
         return _coerce_llm_context_answer_payload(data)
+
+
+def _parse_llm_radar_interpretation(answer: str) -> ContextRadarInterpretation | None:
+    raw_json = _extract_json_object(_strip_thinking_blocks(answer))
+    if raw_json is None:
+        return None
+    try:
+        return ContextRadarInterpretation.model_validate_json(raw_json)
+    except ValidationError:
+        return None
+
+
+def _is_radar_interpretation_request(request: ContextAnswerRequest) -> bool:
+    return request.response_schema == RADAR_INTERPRETATION_RESPONSE_SCHEMA_VERSION
+
+
+def _is_ranking_interpretation_request(request: ContextAnswerRequest) -> bool:
+    return request.response_schema == RANKING_INTERPRETATION_RESPONSE_SCHEMA_VERSION
+
+
+def _is_radar_overview_interpretation_request(request: ContextAnswerRequest) -> bool:
+    return request.response_schema == RADAR_OVERVIEW_INTERPRETATION_RESPONSE_SCHEMA_VERSION
+
+
+def _is_news_interpretation_request(request: ContextAnswerRequest) -> bool:
+    return request.response_schema == NEWS_INTERPRETATION_RESPONSE_SCHEMA_VERSION
+
+
+def _is_structured_interpretation_request(request: ContextAnswerRequest) -> bool:
+    return (
+        _is_radar_interpretation_request(request)
+        or _is_radar_overview_interpretation_request(request)
+        or _is_news_interpretation_request(request)
+        or _is_ranking_interpretation_request(request)
+    )
+
+
+def _radar_payload_matches_request(
+    payload: ContextRadarInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    if payload.schema_version != RADAR_INTERPRETATION_RESPONSE_SCHEMA_VERSION:
+        return False
+    candidate_id = _radar_candidate_id(request)
+    if not candidate_id or payload.candidate_id != candidate_id:
+        return False
+    allowed_ids = set(request.referenced_context_ids)
+    cited_ids = _radar_cited_evidence_ids(payload)
+    return bool(cited_ids) and set(cited_ids).issubset(allowed_ids)
+
+
+def _radar_candidate_id(request: ContextAnswerRequest) -> str:
+    for section in request.context.sections:
+        if section.section_id != "radar_candidate":
+            continue
+        return str(section.summary.get("candidate_id") or "").strip()
+    return ""
+
+
+def _radar_cited_evidence_ids(payload: ContextRadarInterpretation) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    points = [
+        payload.summary,
+        *payload.positive_materials,
+        *payload.cautions,
+        *payload.unknowns,
+        *payload.next_checkpoints,
+    ]
+    for point in points:
+        for evidence_id in point.cited_evidence_ids:
+            normalized = evidence_id.strip()
+            if not normalized or normalized in seen:
+                continue
+            seen.add(normalized)
+            result.append(normalized)
+    return result
+
+
+def _radar_referenced_sections(
+    payload: ContextRadarInterpretation,
+    sections: Sequence[ContextSection],
+) -> list[ContextReferencedSection]:
+    by_id = {section.section_id: section for section in sections}
+    return [
+        ContextReferencedSection(
+            section_id=evidence_id,
+            title=by_id[evidence_id].title,
+            source_kind=by_id[evidence_id].source_kind,
+        )
+        for evidence_id in _radar_cited_evidence_ids(payload)
+        if evidence_id in by_id
+    ]
+
+
+def _llm_payload_from_radar(
+    payload: ContextRadarInterpretation,
+) -> LlmContextAnswerPayload:
+    return LlmContextAnswerPayload(
+        answer=payload.summary.text,
+        materials=[point.text for point in payload.positive_materials],
+        cautions=[
+            *(point.text for point in payload.cautions),
+            *(point.text for point in payload.unknowns),
+        ],
+        next_checkpoints=[point.text for point in payload.next_checkpoints],
+        confidence="low",
+    )
+
+
+def _parse_llm_radar_overview_interpretation(
+    answer: str,
+) -> ContextRadarOverviewInterpretation | None:
+    raw_json = _extract_json_object(_strip_thinking_blocks(answer))
+    if raw_json is None:
+        return None
+    try:
+        return ContextRadarOverviewInterpretation.model_validate_json(raw_json)
+    except ValidationError:
+        return None
+
+
+def _radar_overview_payload_matches_request(
+    payload: ContextRadarOverviewInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    if payload.schema_version != RADAR_OVERVIEW_INTERPRETATION_RESPONSE_SCHEMA_VERSION:
+        return False
+    return (
+        _radar_overview_identity_matches(payload, request)
+        and _radar_overview_sector_ids_match(payload, request)
+        and _radar_overview_theme_ids_match(payload, request)
+        and _radar_overview_candidate_ids_match(payload, request)
+        and _radar_overview_citations_match(payload, request)
+    )
+
+
+def _radar_overview_identity_matches(
+    payload: ContextRadarOverviewInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    scope = next(
+        (item for item in request.context.sections if item.section_id == "radar_scope"),
+        None,
+    )
+    if scope is None:
+        return False
+    if payload.radar_context_id != str(scope.summary.get("radar_context_id") or "").strip():
+        return False
+    if payload.context_hash != str(scope.summary.get("context_hash") or "").strip():
+        return False
+    return True
+
+
+def _radar_overview_sector_ids_match(
+    payload: ContextRadarOverviewInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    allowed_ids = [
+        str(row.get("sector_id") or "").strip()
+        for section in request.context.sections
+        if section.section_id == "radar_sector_comparison"
+        for row in section.rows
+        if str(row.get("sector_id") or "").strip()
+    ]
+    payload_sector_ids = [item.sector_id for item in payload.sector_notes]
+    if len(payload_sector_ids) != len(set(payload_sector_ids)):
+        return False
+    if set(payload_sector_ids) - set(allowed_ids):
+        return False
+    return _preserves_relative_order(payload_sector_ids, allowed_ids)
+
+
+def _radar_overview_theme_ids_match(
+    payload: ContextRadarOverviewInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    theme_candidates = {
+        str(section.summary.get("theme_id") or "").strip(): [
+            item
+            for item in str(section.summary.get("related_candidate_ids") or "").split(",")
+            if item
+        ]
+        for section in request.context.sections
+        if section.source_kind == "radar_news_theme"
+    }
+    payload_theme_ids = [item.theme_id for item in payload.theme_notes]
+    if len(payload_theme_ids) != len(set(payload_theme_ids)):
+        return False
+    if not _preserves_relative_order(payload_theme_ids, list(theme_candidates)):
+        return False
+    for note in payload.theme_notes:
+        if note.theme_id not in theme_candidates:
+            return False
+        allowed_related = theme_candidates[note.theme_id]
+        if set(note.related_candidate_ids) - set(allowed_related):
+            return False
+        if not _preserves_relative_order(note.related_candidate_ids, allowed_related):
+            return False
+    return True
+
+
+def _radar_overview_candidate_ids_match(
+    payload: ContextRadarOverviewInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    allowed_ids = [
+        str(section.summary.get("candidate_id") or "").strip()
+        for section in request.context.sections
+        if section.source_kind == "radar_overview_candidate"
+        if str(section.summary.get("candidate_id") or "").strip()
+    ]
+    payload_candidate_ids = [item.candidate_id for item in payload.deep_dive_hints]
+    if len(payload_candidate_ids) != len(set(payload_candidate_ids)):
+        return False
+    if set(payload_candidate_ids) - set(allowed_ids):
+        return False
+    return _preserves_relative_order(payload_candidate_ids, allowed_ids)
+
+
+def _radar_overview_citations_match(
+    payload: ContextRadarOverviewInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    market = next(
+        (item for item in request.context.sections if item.section_id == "radar_market_breadth"),
+        None,
+    )
+    market_state = str(market.summary.get("market_state") or "missing") if market else "missing"
+    if market_state in {"missing", "stale"} and payload.candidate_set_movement is not None:
+        return False
+    if "radar_scope" not in payload.summary.cited_evidence_ids:
+        return False
+    if (
+        payload.candidate_set_movement is not None
+        and "radar_market_breadth" not in payload.candidate_set_movement.cited_evidence_ids
+    ):
+        return False
+    if any(
+        "radar_sector_comparison" not in note.reading.cited_evidence_ids
+        for note in payload.sector_notes
+    ):
+        return False
+    if any(note.theme_id not in note.reading.cited_evidence_ids for note in payload.theme_notes):
+        return False
+    if any(
+        note.candidate_id not in note.reason.cited_evidence_ids for note in payload.deep_dive_hints
+    ):
+        return False
+    cited_ids = _radar_overview_cited_evidence_ids(payload)
+    return bool(cited_ids) and set(cited_ids).issubset(set(request.referenced_context_ids))
+
+
+def _radar_overview_cited_evidence_ids(
+    payload: ContextRadarOverviewInterpretation,
+) -> list[str]:
+    points = [
+        payload.summary,
+        *([payload.candidate_set_movement] if payload.candidate_set_movement is not None else []),
+        *[item.reading for item in payload.sector_notes],
+        *[item.reading for item in payload.theme_notes],
+        *[item.reason for item in payload.deep_dive_hints],
+        *payload.unknowns,
+        *payload.next_checkpoints,
+    ]
+    return _dedupe_non_empty(
+        [evidence_id for point in points for evidence_id in point.cited_evidence_ids]
+    )
+
+
+def _radar_overview_referenced_sections(
+    payload: ContextRadarOverviewInterpretation,
+    sections: Sequence[ContextSection],
+) -> list[ContextReferencedSection]:
+    by_id = {section.section_id: section for section in sections}
+    return [
+        ContextReferencedSection(
+            section_id=evidence_id,
+            title=by_id[evidence_id].title,
+            source_kind=by_id[evidence_id].source_kind,
+        )
+        for evidence_id in _radar_overview_cited_evidence_ids(payload)
+        if evidence_id in by_id
+    ]
+
+
+def _llm_payload_from_radar_overview(
+    payload: ContextRadarOverviewInterpretation,
+) -> LlmContextAnswerPayload:
+    return LlmContextAnswerPayload(
+        answer=payload.summary.text,
+        materials=[
+            *(
+                [payload.candidate_set_movement.text]
+                if payload.candidate_set_movement is not None
+                else []
+            ),
+            *(item.reading.text for item in payload.sector_notes),
+            *(item.reading.text for item in payload.theme_notes),
+        ],
+        cautions=[item.text for item in payload.unknowns],
+        next_checkpoints=[
+            *(item.reason.text for item in payload.deep_dive_hints),
+            *(item.text for item in payload.next_checkpoints),
+        ],
+        confidence="low",
+    )
+
+
+def _parse_llm_news_interpretation(answer: str) -> ContextNewsInterpretation | None:
+    raw_json = _extract_json_object(_strip_thinking_blocks(answer))
+    if raw_json is None:
+        return None
+    try:
+        return ContextNewsInterpretation.model_validate_json(raw_json)
+    except ValidationError:
+        return None
+
+
+def _news_payload_matches_request(
+    payload: ContextNewsInterpretation, request: ContextAnswerRequest
+) -> bool:
+    if payload.schema_version != NEWS_INTERPRETATION_RESPONSE_SCHEMA_VERSION:
+        return False
+    scope = next(
+        (item for item in request.context.sections if item.section_id == "news_scope"), None
+    )
+    if scope is None:
+        return False
+    if payload.news_context_id != str(scope.summary.get("news_context_id") or "").strip():
+        return False
+    if payload.context_hash != str(scope.summary.get("context_hash") or "").strip():
+        return False
+    material_sections = [
+        item for item in request.context.sections if item.source_kind == "news_material_group"
+    ]
+    allowed_materials = [item.section_id for item in material_sections]
+    payload_materials = [item.material_id for item in payload.material_notes]
+    if len(payload_materials) != len(set(payload_materials)) or not _preserves_relative_order(
+        payload_materials, allowed_materials
+    ):
+        return False
+    material_sectors = {
+        item.section_id: [
+            value for value in str(item.summary.get("related_sector_ids") or "").split(",") if value
+        ]
+        for item in material_sections
+    }
+    if any(
+        set(item.related_sector_ids) - set(material_sectors.get(item.material_id, []))
+        for item in payload.material_notes
+    ):
+        return False
+    sector_ids = [
+        str(row.get("sector_id") or "").strip()
+        for section in request.context.sections
+        if section.section_id == "news_sector_relations"
+        for row in section.rows
+        if str(row.get("sector_id") or "").strip()
+    ]
+    payload_sectors = [item.sector_id for item in payload.sector_notes]
+    if len(payload_sectors) != len(set(payload_sectors)) or not _preserves_relative_order(
+        payload_sectors, sector_ids
+    ):
+        return False
+    candidate_ids = [
+        str(row.get("candidate_id") or "").strip()
+        for section in request.context.sections
+        if section.section_id == "news_cockpit_handoffs"
+        for row in section.rows
+        if str(row.get("candidate_id") or "").strip()
+    ]
+    if [item.candidate_id for item in payload.handoff_hints] != candidate_ids:
+        return False
+    if "news_scope" not in payload.summary.cited_evidence_ids:
+        return False
+    if any(
+        item.material_id not in item.reading.cited_evidence_ids for item in payload.material_notes
+    ):
+        return False
+    if any(
+        item.uncertainty is not None and item.material_id not in item.uncertainty.cited_evidence_ids
+        for item in payload.material_notes
+    ):
+        return False
+    if any(
+        "news_sector_relations" not in item.reading.cited_evidence_ids
+        for item in payload.sector_notes
+    ):
+        return False
+    if any("news_source_quality" not in item.cited_evidence_ids for item in payload.noise_notes):
+        return False
+    if any(
+        "news_cockpit_handoffs" not in item.reason.cited_evidence_ids
+        for item in payload.handoff_hints
+    ):
+        return False
+    cited = _news_cited_evidence_ids(payload)
+    return bool(cited) and set(cited).issubset(set(request.referenced_context_ids))
+
+
+def _news_cited_evidence_ids(payload: ContextNewsInterpretation) -> list[str]:
+    points = [
+        payload.summary,
+        *[item.reading for item in payload.material_notes],
+        *[item.uncertainty for item in payload.material_notes if item.uncertainty is not None],
+        *[item.reading for item in payload.sector_notes],
+        *payload.noise_notes,
+        *[item.reason for item in payload.handoff_hints],
+        *payload.unknowns,
+        *payload.next_checkpoints,
+    ]
+    return _dedupe_non_empty(
+        [evidence_id for point in points for evidence_id in point.cited_evidence_ids]
+    )
+
+
+def _news_referenced_sections(
+    payload: ContextNewsInterpretation, sections: Sequence[ContextSection]
+) -> list[ContextReferencedSection]:
+    by_id = {section.section_id: section for section in sections}
+    return [
+        ContextReferencedSection(
+            section_id=item, title=by_id[item].title, source_kind=by_id[item].source_kind
+        )
+        for item in _news_cited_evidence_ids(payload)
+        if item in by_id
+    ]
+
+
+def _llm_payload_from_news(payload: ContextNewsInterpretation) -> LlmContextAnswerPayload:
+    return LlmContextAnswerPayload(
+        answer=payload.summary.text,
+        materials=[item.reading.text for item in payload.material_notes]
+        + [item.reading.text for item in payload.sector_notes],
+        cautions=[item.text for item in payload.noise_notes]
+        + [item.text for item in payload.unknowns],
+        next_checkpoints=[item.reason.text for item in payload.handoff_hints]
+        + [item.text for item in payload.next_checkpoints],
+        confidence="low",
+    )
+
+
+def _preserves_relative_order(values: list[str], allowed_values: list[str]) -> bool:
+    selected = set(values)
+    return values == [item for item in allowed_values if item in selected]
+
+
+def _parse_llm_ranking_interpretation(answer: str) -> ContextRankingInterpretation | None:
+    raw_json = _extract_json_object(_strip_thinking_blocks(answer))
+    if raw_json is None:
+        return None
+    try:
+        return ContextRankingInterpretation.model_validate_json(raw_json)
+    except ValidationError:
+        return None
+
+
+def _ranking_payload_matches_request(
+    payload: ContextRankingInterpretation,
+    request: ContextAnswerRequest,
+) -> bool:
+    if payload.schema_version != RANKING_INTERPRETATION_RESPONSE_SCHEMA_VERSION:
+        return False
+    if payload.ranking_context_id != _ranking_context_id(request):
+        return False
+    payload_candidate_ids = [note.candidate_id for note in payload.candidate_notes]
+    if payload_candidate_ids != _ranking_candidate_ids(request):
+        return False
+    cited_ids = _ranking_cited_evidence_ids(payload)
+    return bool(cited_ids) and set(cited_ids).issubset(set(request.referenced_context_ids))
+
+
+def _ranking_context_id(request: ContextAnswerRequest) -> str:
+    for section in request.context.sections:
+        if section.section_id == "ranking_scope":
+            return str(section.summary.get("ranking_context_id") or "").strip()
+    return ""
+
+
+def _ranking_candidate_ids(request: ContextAnswerRequest) -> list[str]:
+    return [
+        candidate_id
+        for section in request.context.sections
+        if section.source_kind == "ranking_candidate"
+        if (candidate_id := str(section.summary.get("candidate_id") or "").strip())
+    ]
+
+
+def _ranking_cited_evidence_ids(payload: ContextRankingInterpretation) -> list[str]:
+    points = [
+        payload.summary,
+        *payload.common_strengths,
+        *payload.common_cautions,
+        *payload.metric_notes,
+        *payload.sector_notes,
+        *payload.next_checkpoints,
+        *(
+            point
+            for note in payload.candidate_notes
+            for point in [
+                note.reading,
+                *([note.caution] if note.caution is not None else []),
+                note.next_check,
+            ]
+        ),
+    ]
+    return _dedupe_non_empty(
+        [evidence_id for point in points for evidence_id in point.cited_evidence_ids]
+    )
+
+
+def _ranking_referenced_sections(
+    payload: ContextRankingInterpretation,
+    sections: Sequence[ContextSection],
+) -> list[ContextReferencedSection]:
+    by_id = {section.section_id: section for section in sections}
+    return [
+        ContextReferencedSection(
+            section_id=evidence_id,
+            title=by_id[evidence_id].title,
+            source_kind=by_id[evidence_id].source_kind,
+        )
+        for evidence_id in _ranking_cited_evidence_ids(payload)
+        if evidence_id in by_id
+    ]
+
+
+def _llm_payload_from_ranking(
+    payload: ContextRankingInterpretation,
+) -> LlmContextAnswerPayload:
+    candidate_cautions = [
+        note.caution.text for note in payload.candidate_notes if note.caution is not None
+    ]
+    return LlmContextAnswerPayload(
+        answer=payload.summary.text,
+        materials=[
+            *(point.text for point in payload.common_strengths),
+            *(point.text for point in payload.metric_notes),
+            *(point.text for point in payload.sector_notes),
+        ],
+        cautions=[*(point.text for point in payload.common_cautions), *candidate_cautions],
+        next_checkpoints=[
+            *(point.text for point in payload.next_checkpoints),
+            *(note.next_check.text for note in payload.candidate_notes),
+        ],
+        confidence="low",
+    )
 
 
 def _coerce_llm_context_answer_payload(data: object) -> LlmContextAnswerPayload | None:
@@ -602,9 +1238,7 @@ def _llm_micro_fallback_answer(request: ContextAnswerRequest) -> str:
             f"「{question[:40]}」について、SMAIで確認する観点を整理します。"
             "価格・AI予測・ニュース・根拠資料を分けて見て、最後に不足している材料を確認すると判断しやすいです。"
         )
-    return (
-        "SMAIで確認したいことを送ってください。見ている材料、注意点、次に確認することの順に整理します。"
-    )
+    return "SMAIで確認したいことを送ってください。見ている材料、注意点、次に確認することの順に整理します。"
 
 
 def _is_identity_question(text: str) -> bool:
@@ -652,7 +1286,14 @@ def _is_simple_greeting(text: str) -> bool:
     normalized = str(text or "").strip().lower()
     return normalized in {"こんにちは", "こんばんは", "おはよう", "hello", "hi"} or any(
         normalized.startswith(prefix)
-        for prefix in ("こんにちは。", "こんにちは、", "こんばんは。", "こんばんは、", "hello ", "hi ")
+        for prefix in (
+            "こんにちは。",
+            "こんにちは、",
+            "こんばんは。",
+            "こんばんは、",
+            "hello ",
+            "hi ",
+        )
     )
 
 
@@ -701,6 +1342,13 @@ def _bounded_non_empty(
 
 
 def _selected_sections(request: ContextAnswerRequest) -> list[ContextSection]:
+    limit = (
+        8
+        if _is_ranking_interpretation_request(request)
+        or _is_radar_overview_interpretation_request(request)
+        or _is_news_interpretation_request(request)
+        else 4
+    )
     ids = set(request.referenced_context_ids)
     if request.active_context_id:
         ids.add(request.active_context_id)
@@ -709,8 +1357,8 @@ def _selected_sections(request: ContextAnswerRequest) -> list[ContextSection]:
     if ids:
         selected = [section for section in request.context.sections if section.section_id in ids]
         if selected:
-            return selected[:4]
-    return request.context.sections[:4]
+            return selected[:limit]
+    return request.context.sections[:limit]
 
 
 def _materials_from_sections(sections: list[ContextSection]) -> list[str]:

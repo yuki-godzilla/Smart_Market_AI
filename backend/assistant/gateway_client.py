@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import ValidationError
 
+from backend.assistant.answer_grounding import assistant_answer_rejection
 from backend.assistant.gateway_contracts import (
     AssistantGatewayMessage,
     AssistantGatewayReferencedSection,
@@ -27,7 +28,6 @@ from backend.assistant.gateway_contracts import (
     build_assistant_gateway_request,
 )
 from backend.assistant.response_sanitizer import (
-    contains_investment_advice,
     sanitize_presentation_items,
     sanitize_presentation_text,
 )
@@ -761,23 +761,15 @@ class GatewayBackedAssistantService:
                 gateway_url=getattr(self.gateway_client, "context_answer_url", None),
             )
 
-        if not gateway_response.answer.strip():
+        rejection = assistant_answer_rejection(
+            gateway_request, gateway_response, intent=fallback_response.intent
+        )
+        if rejection:
             return _fallback_response(
                 fallback_response,
                 request_id=gateway_request.request_id,
                 started=started,
-                reason="empty_llm_answer",
-                timeout_sec=timeout_sec,
-                context_tokens_estimate=context_tokens_estimate,
-                prompt_chars=prompt_chars,
-            )
-
-        if _gateway_response_contains_investment_advice(gateway_response):
-            return _fallback_response(
-                fallback_response,
-                request_id=gateway_request.request_id,
-                started=started,
-                reason="unsafe_llm_presentation",
+                reason=rejection,
                 timeout_sec=timeout_sec,
                 context_tokens_estimate=context_tokens_estimate,
                 prompt_chars=prompt_chars,
@@ -820,20 +812,6 @@ def _coerce_gateway_response(
     if isinstance(response, AssistantGatewayResponse):
         return response
     return AssistantGatewayResponse.model_validate(response)
-
-
-def _gateway_response_contains_investment_advice(response: AssistantGatewayResponse) -> bool:
-    """Reject prescriptive LLM text before any response field reaches the UI."""
-
-    return any(
-        contains_investment_advice(text)
-        for text in (
-            response.answer,
-            *response.materials,
-            *response.cautions,
-            *response.next_checkpoints,
-        )
-    )
 
 
 def _assistant_response_from_gateway_response(

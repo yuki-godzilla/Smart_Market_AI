@@ -68,13 +68,10 @@ def _load_mock_cockpit(page) -> None:
     os.getenv("SMAI_RUN_UI_USER_PATH_SMOKE") != "1",
     reason="Set SMAI_RUN_UI_USER_PATH_SMOKE=1 with Streamlit running to enable.",
 )
-def test_path_1_confirm_symbol_then_review_watchlist_rebalance_and_settings() -> None:
+def test_path_1_confirm_symbol_then_review_watchlist_rebalance_and_settings(tmp_path: Path) -> None:
     """Confirm a symbol, retain it for this session, then review allocation and data settings."""
 
     base_url = os.getenv("SMAI_STREAMLIT_URL", "http://127.0.0.1:8501")
-    screenshot_dir = Path("docs/responsive/screenshots/user_paths")
-    screenshot_dir.mkdir(parents=True, exist_ok=True)
-
     with playwright.sync_playwright() as runtime:
         browser = runtime.chromium.launch(headless=True)
         try:
@@ -108,7 +105,7 @@ def test_path_1_confirm_symbol_then_review_watchlist_rebalance_and_settings() ->
             _navigate(page, "設定 / データ情報", "設定 / データ情報")
             page.get_by_text("サンプル銘柄", exact=True).wait_for(state="visible", timeout=30_000)
             _assert_healthy_page(page)
-            page.screenshot(path=str(screenshot_dir / "path_1_settings_pc.png"), full_page=False)
+            page.screenshot(path=str(tmp_path / "path_1_settings_pc.png"), full_page=False)
         finally:
             browser.close()
 
@@ -117,13 +114,10 @@ def test_path_1_confirm_symbol_then_review_watchlist_rebalance_and_settings() ->
     os.getenv("SMAI_RUN_UI_USER_PATH_SMOKE") != "1",
     reason="Set SMAI_RUN_UI_USER_PATH_SMOKE=1 with Streamlit running to enable.",
 )
-def test_path_2_scan_market_then_open_symbol_and_compare_ranking_conditions() -> None:
+def test_path_2_scan_market_then_open_symbol_and_compare_ranking_conditions(tmp_path: Path) -> None:
     """Scan market material, open a related symbol, then inspect ranking controls/history."""
 
     base_url = os.getenv("SMAI_STREAMLIT_URL", "http://127.0.0.1:8501")
-    screenshot_dir = Path("docs/responsive/screenshots/user_paths")
-    screenshot_dir.mkdir(parents=True, exist_ok=True)
-
     with playwright.sync_playwright() as runtime:
         browser = runtime.chromium.launch(headless=True)
         try:
@@ -161,7 +155,7 @@ def test_path_2_scan_market_then_open_symbol_and_compare_ranking_conditions() ->
             page.get_by_role("dialog").wait_for(state="visible", timeout=30_000)
             page.get_by_role("button", name="キャンセル", exact=True).last.click()
             _assert_healthy_page(page)
-            page.screenshot(path=str(screenshot_dir / "path_2_ranking_pc.png"), full_page=False)
+            page.screenshot(path=str(tmp_path / "path_2_ranking_pc.png"), full_page=False)
         finally:
             browser.close()
 
@@ -170,17 +164,17 @@ def test_path_2_scan_market_then_open_symbol_and_compare_ranking_conditions() ->
     os.getenv("SMAI_RUN_UI_USER_PATH_SMOKE") != "1",
     reason="Set SMAI_RUN_UI_USER_PATH_SMOKE=1 with Streamlit running to enable.",
 )
-def test_path_3_ask_assistant_and_keep_the_composer_usable() -> None:
+@pytest.mark.parametrize(("width", "height"), [(1366, 768), (820, 1180), (390, 844)])
+def test_path_3_ask_assistant_and_keep_the_composer_usable(
+    width: int, height: int, tmp_path: Path
+) -> None:
     """Send a concise assistance request and retain a usable, non-overflowing chat surface."""
 
     base_url = os.getenv("SMAI_STREAMLIT_URL", "http://127.0.0.1:8501")
-    screenshot_dir = Path("docs/responsive/screenshots/user_paths")
-    screenshot_dir.mkdir(parents=True, exist_ok=True)
-
     with playwright.sync_playwright() as runtime:
         browser = runtime.chromium.launch(headless=True)
         try:
-            page = browser.new_page(viewport={"width": 1366, "height": 768})
+            page = browser.new_page(viewport={"width": width, "height": height})
             page.goto(base_url, wait_until="networkidle", timeout=120_000)
             _start_default_user(page)
 
@@ -189,9 +183,10 @@ def test_path_3_ask_assistant_and_keep_the_composer_usable() -> None:
                 "SMAIの使い方として、銘柄コックピット・銘柄ランキング・投資レーダーを"
                 "どう使い分けますか？"
             )
-            page.get_by_placeholder(
+            composer = page.get_by_placeholder(
                 "価格・予測・ニュース・根拠資料について確認したいことを入力..."
-            ).fill(prompt)
+            )
+            composer.fill(prompt)
             page.get_by_role("button", name="送信", exact=True).click()
             page.get_by_text(prompt, exact=True).wait_for(state="visible", timeout=30_000)
             assistant_turn = page.locator(".smai-copilot-message-row--assistant").last
@@ -203,10 +198,19 @@ def test_path_3_ask_assistant_and_keep_the_composer_usable() -> None:
             assert "銘柄コックピット" in assistant_body
             assert "銘柄ランキング" in assistant_body
             assert "投資レーダー" in assistant_body
-            page.get_by_placeholder(
-                "価格・予測・ニュース・根拠資料について確認したいことを入力..."
-            ).wait_for(state="visible", timeout=30_000)
+            composer.wait_for(state="visible", timeout=30_000)
+
+            composer.fill("ニュースを更新して")
+            page.get_by_role("button", name="送信", exact=True).click()
+            confirm = page.get_by_role("button", name="ニュースを更新する前に確認", exact=True)
+            confirm.click(timeout=30_000)
+            page.get_by_role("button", name="ニュースを更新", exact=True).wait_for(state="visible")
+            page.get_by_role("button", name="キャンセル", exact=True).click()
+            page.get_by_text("ニュース更新をキャンセルしました", exact=True).first.wait_for(
+                state="visible", timeout=30_000
+            )
+            assert page.get_by_role("button", name="ニュースを更新", exact=True).count() == 0
             _assert_healthy_page(page)
-            page.screenshot(path=str(screenshot_dir / "path_3_assistant_pc.png"), full_page=False)
+            page.screenshot(path=str(tmp_path / f"assistant-{width}.png"))
         finally:
             browser.close()

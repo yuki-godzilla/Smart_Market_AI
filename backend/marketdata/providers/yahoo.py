@@ -219,6 +219,9 @@ class YahooMarketDataProviderAdapter:
                 raise DataSourceError("Unsupported Yahoo FX pair", details={"pair": pair})
 
             frame = await self._quote_history(ticker, at=at, operation="get_fx_rates")
+            if at is not None:
+                cutoff = _normalize_timestamp(at)
+                frame = frame.loc[[_normalize_timestamp(ts) <= cutoff for ts in frame.index]]
             ts, row = _last_row(frame)
             rates.append(
                 FxRate(
@@ -566,15 +569,12 @@ class YahooMarketDataProviderAdapter:
         )
 
     def _provider_details(self, **request_details: object) -> dict[str, object]:
-        details = _implemented_live_provider_details(self.cfg.provider)
-        details.update(
-            {
-                "allow_external_providers": self.cfg.allow_external_providers,
-                "opt_in_status": "explicitly_enabled_live",
-                "request": request_details,
-            }
-        )
-        return details
+        return {
+            **_implemented_live_provider_details(self.cfg.provider),
+            "allow_external_providers": self.cfg.allow_external_providers,
+            "opt_in_status": "explicitly_enabled_live",
+            "request": request_details,
+        }
 
 
 def _load_yfinance() -> Any:

@@ -120,3 +120,28 @@ def test_pre_trade_check_blocks_when_symbol_notional_exceeds_threshold():
 
     assert decision.status == "BLOCK"
     assert "R1:max_notional_per_symbol:7203.T" in decision.breaches
+
+
+def test_risk_converts_mixed_currency_and_aggregates_orders_by_symbol():
+    service = RiskService(
+        FeatureBuilder(_mock_data_access()),
+        cfg=RiskConfig(
+            thresholds=RiskThresholdsConfig(
+                max_notional_per_symbol=3_000_000,
+                max_notional_per_basket=4_000_000,
+                max_concentration=0.9,
+                min_adv=1,
+                min_dividend_yield=0,
+                max_volatility=1,
+            )
+        ),
+    )
+    usd_order = TradeIntent(symbol="AAPL", side="BUY", qty=60, price_hint=200, currency="USD")
+    yen_order = TradeIntent(symbol="7203.T", side="BUY", qty=20, price_hint=25_000, currency="JPY")
+
+    decision = asyncio.run(
+        service.pre_trade_check([usd_order, usd_order, yen_order], date(2026, 4, 9), "fixture")
+    )
+
+    assert decision.status == "BLOCK"
+    assert decision.breaches == ["R1:max_notional_per_symbol:AAPL", "R2:max_notional_per_basket"]

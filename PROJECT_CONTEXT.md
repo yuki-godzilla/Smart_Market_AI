@@ -5,7 +5,13 @@
 This file is the compact current-state summary for Smart Market AI.
 Historical work entries belong in [Documents/99_Work_Log.md](Documents/99_Work_Log.md).
 
-Last updated: 2026-09-27
+Last updated: 2026-11-29
+
+## 2026-11-29 修正
+
+- リバランスの評価額・提案数量・リスク判定は、同一処理内で基準日（UTC日末）以前の同じ為替を参照する。リスク判定は銘柄別の合算額、バスケット合計、集中度、売買代金を円換算後に評価する。
+- アシスタントはGateway出典ID・見出し・種別を入力資料と照合する。分析用途の数値・日付は、引用した資料にあるものだけを採用し、照合できない場合は標準回答に切り替える。
+- 値動き通知はJPX・NYSEの公式日程に基づき2027年末までカバーする。通知設定に、取引日カレンダーの期限45日前から更新案内を表示する。
 
 ## Main Application access / MagicDNS
 

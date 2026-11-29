@@ -8,8 +8,8 @@ from backend.core.config import PortfolioConfig
 from backend.core.data_contracts import Currency, Position, StrictBaseModel, TradeIntent
 from backend.core.errors import ComputationError
 from backend.marketdata.feature_builder import FeatureBuilder
+from backend.marketdata.jpy_fx import JpyFxRates
 
-_JPY_RATE = Decimal("1")
 _QTY_STEP = Decimal("0.0001")
 
 
@@ -80,9 +80,12 @@ class PortfolioService:
         positions: list[Position],
         as_of: date,
         cash_jpy: Decimal = Decimal("0"),
+        *,
+        fx_rates: JpyFxRates | None = None,
     ) -> PortfolioSnapshot:
         """Value current positions in JPY using daily snapshots and configured FX."""
 
+        fx_rates = fx_rates or JpyFxRates(self.feature_builder.data_access)
         valued_positions: list[ValuedPosition] = []
         if positions:
             symbols = [position.symbol for position in positions]
@@ -92,7 +95,7 @@ class PortfolioService:
             for position in positions:
                 snapshot = snapshots_by_symbol[position.symbol]
                 last = _require_last(position.symbol, snapshot.last)
-                fx_rate = await self._fx_rate_jpy(position.currency)
+                fx_rate = await fx_rates.rate_for(position.currency, as_of)
                 valued_positions.append(
                     ValuedPosition(
                         symbol=position.symbol,
@@ -123,6 +126,8 @@ class PortfolioService:
         targets: list[TargetAllocation],
         as_of: date,
         cash_jpy: Decimal = Decimal("0"),
+        *,
+        fx_rates: JpyFxRates | None = None,
     ) -> RebalanceProposal:
         """Generate deterministic trade intents from target weights."""
 
@@ -137,7 +142,8 @@ class PortfolioService:
                 details={"target_weight_sum": str(target_weight_sum)},
             )
 
-        current = await self.snapshot(account_id, positions, as_of, cash_jpy)
+        fx_rates = fx_rates or JpyFxRates(self.feature_builder.data_access)
+        current = await self.snapshot(account_id, positions, as_of, cash_jpy, fx_rates=fx_rates)
         symbols = sorted(
             {position.symbol for position in current.positions} | set(targets_by_symbol)
         )
@@ -156,8 +162,8 @@ class PortfolioService:
                 continue
 
             currency = _currency_for_symbol(symbol, current, target)
-            last = await self._last_price(symbol, currency, as_of)
-            fx_rate = await self._fx_rate_jpy(currency)
+            last = await self._last_price(symbol, as_of)
+            fx_rate = await fx_rates.rate_for(currency, as_of)
             price_jpy = last * fx_rate
             if price_jpy <= 0:
                 raise ComputationError(
@@ -184,16 +190,9 @@ class PortfolioService:
             solver_backend="none",
         )
 
-    async def _last_price(self, symbol: str, currency: Currency, as_of: date) -> Decimal:
+    async def _last_price(self, symbol: str, as_of: date) -> Decimal:
         snapshots = await self.feature_builder.build_daily_snapshot([symbol], as_of)
         return _require_last(symbol, snapshots[0].last)
-
-    async def _fx_rate_jpy(self, currency: Currency) -> Decimal:
-        if currency == "JPY":
-            return _JPY_RATE
-        pair = f"{currency}JPY"
-        rates = await self.feature_builder.data_access.get_fx_rates([pair])
-        return rates[0].rate
 
 
 def _targets_by_symbol(targets: list[TargetAllocation]) -> dict[str, TargetAllocation]:

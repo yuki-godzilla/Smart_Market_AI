@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -12,13 +12,14 @@ from backend.notifications.market_calendar import (
     parse_market_calendar,
 )
 from backend.notifications.market_session import evaluate_market_session
+from ui.notification_ui import _calendar_notice
 
 
 def test_local_market_calendar_covers_2026_holidays_and_early_closes() -> None:
     calendar = load_market_calendar(DEFAULT_MARKET_CALENDAR_PATH)
 
     assert calendar is not None
-    assert calendar.revision == "2026.1"
+    assert calendar.revision == "2027.1"
     assert (
         evaluate_market_session(
             "TSE", "stock", evaluated_at=datetime(2026, 9, 22, 1, tzinfo=UTC), calendar=calendar
@@ -36,13 +37,42 @@ def test_local_market_calendar_covers_2026_holidays_and_early_closes() -> None:
     )
 
 
+def test_2027_market_holidays_and_early_close() -> None:
+    calendar = load_market_calendar()
+    assert calendar is not None
+    for market, regular, holiday in (
+        ("TSE", datetime(2027, 1, 4, 1, tzinfo=UTC), datetime(2027, 3, 22, 1, tzinfo=UTC)),
+        ("NYSE", datetime(2027, 1, 4, 15, tzinfo=UTC), datetime(2027, 12, 24, 15, tzinfo=UTC)),
+    ):
+        assert evaluate_market_session(
+            market, "stock", evaluated_at=regular, calendar=calendar
+        ).eligible
+        assert (
+            evaluate_market_session(market, "stock", evaluated_at=holiday, calendar=calendar).reason
+            == "market_calendar_closed"
+        )
+    assert evaluate_market_session(
+        "NYSE", "stock", evaluated_at=datetime(2027, 11, 26, 17, 59, tzinfo=UTC), calendar=calendar
+    ).eligible
+    assert not evaluate_market_session(
+        "NYSE", "stock", evaluated_at=datetime(2027, 11, 26, 18, tzinfo=UTC), calendar=calendar
+    ).eligible
+
+
+def test_market_calendar_expiration_is_visible_in_schedule_settings() -> None:
+    calendar = load_market_calendar()
+    assert _calendar_notice(calendar, as_of=date(2027, 11, 15)) is None
+    assert "2027/12/31" in str(_calendar_notice(calendar, as_of=date(2027, 11, 16)))
+    assert "確認してください" in str(_calendar_notice(calendar, as_of=date(2028, 1, 3)))
+
+
 def test_market_calendar_fails_closed_when_unavailable_or_outside_coverage() -> None:
     calendar = load_market_calendar(DEFAULT_MARKET_CALENDAR_PATH)
     assert calendar is not None
 
     assert (
         evaluate_market_session(
-            "NYSE", "stock", evaluated_at=datetime(2027, 1, 4, 15, tzinfo=UTC), calendar=calendar
+            "NYSE", "stock", evaluated_at=datetime(2028, 1, 4, 15, tzinfo=UTC), calendar=calendar
         ).reason
         == "market_calendar_coverage_missing"
     )

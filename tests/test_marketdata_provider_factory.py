@@ -487,6 +487,23 @@ def test_yahoo_adapter_fx_uses_last_valid_close_row_even_when_volume_is_empty(mo
     assert rates[0].rate == Decimal("150.12")
 
 
+def test_yahoo_adapter_fx_excludes_rows_after_the_requested_time(monkeypatch):
+    history_frame = pd.DataFrame(
+        {"Close": [Decimal("120"), Decimal("150")]},
+        index=pd.to_datetime(["2026-04-09T00:00:00Z", "2026-04-10T00:00:00Z"]),
+    )
+    fake_yfinance = _FakeYFinance(history_frame=history_frame)
+    monkeypatch.setattr(yahoo, "_load_yfinance", lambda: fake_yfinance)
+    monkeypatch.setattr(yahoo, "shared_yfinance_session", lambda: "shared-session")
+    adapter = create_market_data_provider_adapter(
+        DataAccessConfig(provider="yahoo", allow_external_providers=True)
+    )
+
+    rates = asyncio.run(adapter.get_fx_rates(["USDJPY"], at=datetime(2026, 4, 9, 23, tzinfo=UTC)))
+
+    assert rates[0].rate == Decimal("120")
+
+
 def test_yahoo_adapter_reports_all_invalid_history_rows(monkeypatch):
     history_frame = pd.DataFrame(
         {

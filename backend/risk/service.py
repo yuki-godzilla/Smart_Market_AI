@@ -9,6 +9,7 @@ from backend.core.config import RiskConfig
 from backend.core.data_contracts import DailySnapshot, StrictBaseModel, TradeIntent
 from backend.core.errors import ComputationError
 from backend.marketdata.feature_builder import FeatureBuilder
+from backend.marketdata.jpy_fx import JpyFxRates
 
 RiskDecisionStatus = Literal["ALLOW", "BLOCK", "REVIEW"]
 
@@ -19,7 +20,7 @@ class RiskDecision(StrictBaseModel):
     decision_id: str = Field(min_length=1)
     status: RiskDecisionStatus
     breaches: list[str] = Field(default_factory=list)
-    evaluated_rules_version: str = "risk-mvp-v1"
+    evaluated_rules_version: str = "risk-mvp-v2"
 
 
 class RiskService:
@@ -40,6 +41,8 @@ class RiskService:
         basket: list[TradeIntent],
         as_of: date,
         account_id: str,
+        *,
+        fx_rates: JpyFxRates | None = None,
     ) -> RiskDecision:
         """Evaluate a trade basket and return an ALLOW, REVIEW, or BLOCK decision."""
 
@@ -50,24 +53,23 @@ class RiskService:
         snapshots = await self.feature_builder.build_daily_snapshot(symbols, as_of)
         snapshots_by_symbol = {snapshot.symbol: snapshot for snapshot in snapshots}
 
+        fx_rates = fx_rates or JpyFxRates(self.feature_builder.data_access)
         breaches: list[str] = []
         notionals_by_symbol: dict[str, Decimal] = {}
         basket_total = Decimal("0")
 
         for intent in basket:
             snapshot = snapshots_by_symbol[intent.symbol]
-            notional = _resolve_notional(intent, snapshot)
+            fx_rate = await fx_rates.rate_for(intent.currency, as_of)
+            notional = _resolve_notional(intent, snapshot) * fx_rate
             notionals_by_symbol[intent.symbol] = notionals_by_symbol.get(
                 intent.symbol, Decimal("0")
             )
             notionals_by_symbol[intent.symbol] += notional
             basket_total += notional
 
-            if notional > Decimal(self.cfg.thresholds.max_notional_per_symbol):
-                breaches.append(f"R1:max_notional_per_symbol:{intent.symbol}")
-
             if self.cfg.thresholds.min_adv > 0:
-                if snapshot.adv_20d is None or snapshot.adv_20d < Decimal(
+                if snapshot.adv_20d is None or snapshot.adv_20d * fx_rate < Decimal(
                     self.cfg.thresholds.min_adv
                 ):
                     breaches.append(f"R4:min_adv:{intent.symbol}")
@@ -84,6 +86,11 @@ class RiskService:
                 ):
                     breaches.append(f"R6:max_volatility:{intent.symbol}")
 
+        breaches.extend(
+            f"R1:max_notional_per_symbol:{symbol}"
+            for symbol, notional in notionals_by_symbol.items()
+            if notional > self.cfg.thresholds.max_notional_per_symbol
+        )
         if basket_total > Decimal(self.cfg.thresholds.max_notional_per_basket):
             breaches.append("R2:max_notional_per_basket")
 

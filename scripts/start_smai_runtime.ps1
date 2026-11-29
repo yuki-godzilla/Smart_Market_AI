@@ -9,10 +9,27 @@ $runtimeLog = Join-Path $logDir "runtime.log"
 
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 
+function Add-RuntimeLogLine {
+    param([string]$Line)
+
+    # Each append releases the shared log before waiting for more child output.
+    # Retry briefly if the boot and logon tasks append at the same time.
+    for ($attempt = 1; $attempt -le 5; $attempt++) {
+        try {
+            Add-Content -LiteralPath $runtimeLog -Value $Line -Encoding UTF8 -ErrorAction Stop
+            return
+        } catch [System.IO.IOException] {
+            $errorCode = $_.Exception.HResult -band 0xFFFF
+            if ($attempt -eq 5 -or $errorCode -notin @(32, 33)) { throw }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
 function Write-RuntimeLog {
     param([string]$Message)
     $stamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    Add-Content -LiteralPath $runtimeLog -Value "$stamp $Message" -Encoding UTF8
+    Add-RuntimeLogLine "$stamp $Message"
 }
 
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
@@ -42,7 +59,7 @@ try {
         # Windows PowerShell reports redirected native stderr as errors.
         $ErrorActionPreference = "Continue"
         & $python -m backend.server_ops.launcher --browser-address localhost --maintenance-startup --resilient 2>&1 |
-            Add-Content -LiteralPath $runtimeLog -Encoding UTF8 -ErrorAction Stop
+            ForEach-Object { Add-RuntimeLogLine ([string]$_) }
         $LASTEXITCODE
     }
     if ($exitCode -eq 10) {

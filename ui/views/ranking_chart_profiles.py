@@ -292,10 +292,7 @@ def _frame_has_profile_variation(frame: pd.DataFrame, profile: RankingChartProfi
     # A scatter map with a fixed axis is a misleading line rather than a
     # two-dimensional comparison. Require both axes to carry information, then
     # try the profile's next candidates or its purpose-specific fallback.
-    return (
-        frame["x_value"].nunique(dropna=True) >= 2
-        and frame["y_value"].nunique(dropna=True) >= 2
-    )
+    return frame["x_value"].nunique(dropna=True) >= 2 and frame["y_value"].nunique(dropna=True) >= 2
 
 
 def _first_numeric_column(

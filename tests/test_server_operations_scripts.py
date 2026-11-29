@@ -49,11 +49,11 @@ def test_restart_script_reuses_guarded_stop_and_waits_for_health() -> None:
 
     assert "server_ops\\restart_smai_server.ps1" in script
     assert "stop_smai_server.bat" in implementation
-    assert "start_smai_server.bat" in implementation
+    assert "start_smai_runtime.ps1" in implementation
     assert "-Verb RunAs" in implementation
     assert "-WindowStyle Hidden" in implementation
     assert "http://127.0.0.1:8501/_stcore/health" in implementation
-    assert "AddSeconds(45)" in implementation
+    assert "AddSeconds(60)" in implementation
     assert "taskkill" not in implementation.lower()
 
 

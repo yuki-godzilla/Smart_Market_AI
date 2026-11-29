@@ -76,13 +76,14 @@ def test_cockpit_kpi_cards_do_not_create_new_scores():
     assert [card["label"] for card in cards] == [
         "投資スコア",
         "上昇気配",
+        "上向き兆候",
         "下降警戒",
         "データ信頼度",
     ]
-    assert [card["value"] for card in cards] == ["72", "76", "38", "95"]
-    assert "投資魅力度ではなく" in cards[3]["help_text"]
+    assert [card["value"] for card in cards] == ["72", "76", "未計算", "38", "95"]
+    assert "投資魅力度ではなく" in cards[4]["help_text"]
     assert "今回: 強め" in cards[1]["caption"]
-    assert "今回: 低め" in cards[2]["caption"]
+    assert "今回: 低め" in cards[3]["caption"]
 
 
 def test_cockpit_result_flow_prioritizes_research_and_consolidates_details():
@@ -172,14 +173,14 @@ def test_cockpit_direction_signal_detail_rows_explain_balance_and_model_spread()
     assert rows[0]["観点"] == "読み取り"
     assert rows[0]["内容"] == "上昇気配優勢 / 予測は上向き / ばらつき大きめ"
     assert "価格チャート" in rows[0]["確認ポイント"]
-    assert rows[1]["観点"] == "上昇気配"
-    assert rows[1]["内容"] == "78"
-    assert rows[2]["観点"] == "下降警戒"
-    assert rows[2]["内容"] == "34"
-    assert "今回は上昇気配のほうが優勢" in rows[2]["確認ポイント"]
-    assert rows[4]["内容"] == "上昇 2 / 下降 1 / 横ばい 0"
-    assert rows[5]["内容"] == "12.4% / モデル一致度 LOW"
-    assert "モデル一致度も低め" in rows[5]["確認ポイント"]
+    by_label = {row["観点"]: row for row in rows}
+    assert by_label["上向き兆候"]["内容"] == "未計算"
+    assert by_label["上昇気配"]["内容"] == "78"
+    assert by_label["下降警戒"]["内容"] == "34"
+    assert "今回は上昇気配のほうが優勢" in by_label["下降警戒"]["確認ポイント"]
+    assert rows[-2]["内容"] == "上昇 2 / 下降 1 / 横ばい 0"
+    assert rows[-1]["内容"] == "12.4% / モデル一致度 LOW"
+    assert "モデル一致度も低め" in rows[-1]["確認ポイント"]
 
 
 def test_cockpit_direction_signal_summary_warns_on_high_downside():

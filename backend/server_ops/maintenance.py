@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Iterator
+from typing import Any, Iterator, Mapping, TypedDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 OPS_DIR = PROJECT_ROOT / "data" / "ops" / "server_ops"
@@ -20,6 +20,9 @@ NOTICE_PATH = OPS_DIR / "maintenance_notice.json"
 SESSION_TIMEOUT = timedelta(minutes=3)
 MAINTENANCE_AFTER = timedelta(hours=24)
 _ACTIVITY_LOCK = threading.RLock()
+_WINDOWS_ERROR_ACCESS_DENIED = 5
+_WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_WINDOWS_STILL_ACTIVE = 259
 
 
 def _utc_now() -> datetime:
@@ -48,7 +51,7 @@ def _read_json(path: Path) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
 
 
-def _atomic_write(path: Path, value: dict[str, object]) -> None:
+def _atomic_write(path: Path, value: Mapping[str, object]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
     try:
@@ -63,6 +66,13 @@ def _atomic_write(path: Path, value: dict[str, object]) -> None:
             Path(temp_name).unlink()
         except FileNotFoundError:
             pass
+
+
+class _ActivityState(TypedDict):
+    schema_version: int
+    sessions: dict[str, str]
+    operations: dict[str, object]
+    updated_at: object
 
 
 @dataclass(frozen=True)
@@ -205,7 +215,7 @@ class MaintenanceManager:
         except FileNotFoundError:
             pass
 
-    def _clean_activity(self, now: datetime) -> dict[str, object]:
+    def _clean_activity(self, now: datetime) -> _ActivityState:
         raw = _read_json(self.activity_path)
         sessions_raw = raw.get("sessions")
         operations_raw = raw.get("operations")
@@ -215,9 +225,7 @@ class MaintenanceManager:
             if (seen := _parse(value)) is not None and now - seen <= SESSION_TIMEOUT
         }
         operations: dict[str, object] = {}
-        for key, value in (
-            operations_raw.items() if isinstance(operations_raw, dict) else ()
-        ):
+        for key, value in operations_raw.items() if isinstance(operations_raw, dict) else ():
             if not isinstance(value, dict):
                 continue
             started_at = _parse(value.get("started_at"))
@@ -245,14 +253,52 @@ class MaintenanceManager:
         return False
 
 
-def _pid_exists(pid: int) -> bool:
-    if pid <= 0:
-        return False
+def _windows_pid_exists(pid: int) -> bool:
+    """Query Windows process status without sending a console control event."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        ctypes_win: Any = ctypes
+        kernel32 = ctypes_win.WinDLL("kernel32", use_last_error=True)
+        open_process = kernel32.OpenProcess
+        open_process.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        open_process.restype = wintypes.HANDLE
+        close_handle = kernel32.CloseHandle
+        close_handle.argtypes = (wintypes.HANDLE,)
+        close_handle.restype = wintypes.BOOL
+        get_exit_code_process = kernel32.GetExitCodeProcess
+        get_exit_code_process.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        get_exit_code_process.restype = wintypes.BOOL
+
+        handle = open_process(_WINDOWS_PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        if not handle:
+            return ctypes_win.get_last_error() == _WINDOWS_ERROR_ACCESS_DENIED
+        try:
+            exit_code = wintypes.DWORD()
+            if not get_exit_code_process(handle, ctypes.byref(exit_code)):
+                return True
+            return exit_code.value == _WINDOWS_STILL_ACTIVE
+        finally:
+            close_handle(handle)
+    except (AttributeError, OSError):
+        return True
+
+
+def _posix_pid_exists(pid: int) -> bool:
     try:
         os.kill(pid, 0)
     except (OSError, SystemError):
         return False
     return True
+
+
+def _pid_exists(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        return _windows_pid_exists(pid)
+    return _posix_pid_exists(pid)
 
 
 @contextmanager

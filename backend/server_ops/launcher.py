@@ -50,7 +50,9 @@ def write_runtime_lifecycle(
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
         temporary.replace(path)
     except OSError:
         # Lifecycle telemetry must never prevent the server from starting.
@@ -278,7 +280,9 @@ def run_server(
                     check=False,
                 )
                 if result.returncode != 0:
-                    write_runtime_lifecycle("DEGRADED", "maintenance startup state could not be recorded")
+                    write_runtime_lifecycle(
+                        "DEGRADED", "maintenance startup state could not be recorded"
+                    )
                     print(
                         "[SMAI] Maintenance startup state could not be recorded.",
                         file=sys.stderr,

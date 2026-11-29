@@ -140,7 +140,9 @@ def test_resilient_supervisor_restarts_after_clean_streamlit_exit(monkeypatch) -
         "backend.server_ops.launcher.wait_for_streamlit", lambda *_args, **_kwargs: 0
     )
     monkeypatch.setattr("backend.server_ops.launcher.time.sleep", lambda _seconds: None)
-    monkeypatch.setattr("backend.server_ops.launcher.write_runtime_lifecycle", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        "backend.server_ops.launcher.write_runtime_lifecycle", lambda *_args, **_kwargs: None
+    )
 
     with pytest.raises(RuntimeError, match="stop test loop"):
         supervise_streamlit("localhost", resilient=True)
@@ -171,7 +173,9 @@ def test_resilient_supervisor_leaves_after_explicit_stop_request(
         "backend.server_ops.launcher.consume_supervisor_stop_request",
         lambda: consume_supervisor_stop_request(request_path),
     )
-    monkeypatch.setattr("backend.server_ops.launcher.write_runtime_lifecycle", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        "backend.server_ops.launcher.write_runtime_lifecycle", lambda *_args, **_kwargs: None
+    )
 
     assert supervise_streamlit("localhost", resilient=True) == 0
     assert not request_path.exists()
@@ -195,7 +199,9 @@ def test_non_resilient_supervisor_returns_child_exit_code(monkeypatch) -> None:
     monkeypatch.setattr(
         "backend.server_ops.launcher.wait_for_streamlit", lambda *_args, **_kwargs: 7
     )
-    monkeypatch.setattr("backend.server_ops.launcher.write_runtime_lifecycle", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(
+        "backend.server_ops.launcher.write_runtime_lifecycle", lambda *_args, **_kwargs: None
+    )
 
     assert supervise_streamlit("localhost", resilient=False) == 7
 

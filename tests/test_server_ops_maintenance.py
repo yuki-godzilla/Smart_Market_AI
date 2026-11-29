@@ -88,10 +88,21 @@ def test_corrupt_activity_state_fails_closed(tmp_path: Path) -> None:
     assert "activity_state_unavailable" in decision.blockers
 
 
-def test_pid_check_treats_windows_system_error_as_stale(monkeypatch) -> None:
+def test_posix_pid_check_handles_system_error(monkeypatch) -> None:
     def raise_system_error(_pid: int, _signal: int) -> None:
         raise SystemError("<class 'OSError'> returned a result with an exception set")
 
     monkeypatch.setattr(maintenance.os, "kill", raise_system_error)
 
-    assert maintenance._pid_exists(12345) is False
+    assert maintenance._posix_pid_exists(12345) is False
+
+
+def test_windows_pid_check_keeps_current_process_active(monkeypatch) -> None:
+    if maintenance.os.name != "nt":
+        return
+
+    def reject_signal(_pid: int, _signal: int) -> None:
+        raise AssertionError("Windows process checks must not send a signal")
+
+    monkeypatch.setattr(maintenance.os, "kill", reject_signal)
+    assert maintenance._pid_exists(maintenance.os.getpid()) is True

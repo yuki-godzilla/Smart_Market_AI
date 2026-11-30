@@ -282,6 +282,7 @@ from ui.content.symbol_texts import (
     SYMBOL_UNIVERSE_NISA_SHORT_LABELS,
     SYMBOL_UNIVERSE_RISK_BAND_SHORT_LABELS,
 )
+from ui.copilot_stock_workflow import stock_report_from_preview
 from ui.favorites import (
     FAVORITE_DECISION_STATUS_OPTIONS,
     FavoriteStock,
@@ -409,9 +410,14 @@ from ui.ranking_interpretation import (
     ranking_summary_cards,
 )
 from ui.ranking_jobs import (
+    RankingJobSnapshot,
+    get_ranking_job,
+    ranking_job_is_running,
+    start_ranking_job,
+)
+from ui.ranking_jobs import (
     RankingProgressCallback as BackgroundRankingProgressCallback,
 )
-from ui.ranking_jobs import get_ranking_job, ranking_job_is_running, start_ranking_job
 from ui.ranking_market_data import (
     acquire_ranking_fundamental_inputs,
     acquire_ranking_market_data_inputs,
@@ -616,6 +622,7 @@ RANKING_CLIENT_SESSION_TOUCH_STATE_KEY = "market_data_ranking_client_session_tou
 RANKING_CLIENT_SESSION_TOUCH_INTERVAL_SECONDS = 300.0
 RANKING_JOB_ADOPTED_STATE_KEY = "market_data_ranking_background_job_adopted"
 RANKING_JOB_HISTORY_PENDING_STATE_KEY = "market_data_ranking_background_job_history_pending"
+RANKING_RESTORED_JOB_STATE_KEY = "market_data_ranking_restored_job"
 RANKING_FUNDAMENTAL_CONCURRENCY = 4
 RANKING_FUNDAMENTAL_TIMEOUT_SECONDS = 15.0
 RANKING_ADVANCED_FORECAST_MAX_WORKERS = 4
@@ -1932,7 +1939,7 @@ def main() -> None:
     elif selected_page == SIDEMENU_PAGE_WATCHLIST:
         _render_my_watchlist_page()
     elif selected_page == SIDEMENU_PAGE_COPILOT:
-        render_copilot_workspace_page()
+        render_copilot_workspace_page(stock_report_context=_copilot_stock_report_context)
     elif selected_page == SIDEMENU_PAGE_REBALANCE:
         render_rebalance_page()
     else:
@@ -8210,11 +8217,7 @@ def _render_market_data_cockpit() -> None:
             st.error(str(exc))
             return
 
-        adopt_cockpit_preview(
-            cast(CockpitSessionState, st.session_state),
-            preview=preview,
-            keys=_cockpit_preview_session_keys(),
-        )
+        _adopt_cockpit_preview_for_current_user(preview)
         if preview.status == "OK":
             update_cockpit_progress("表示内容を更新しています。", 0.96)
             st.session_state[MARKET_DATA_TOAST_STATE_KEY] = "データを取得しました。"
@@ -8631,6 +8634,7 @@ def _render_market_data_ranking() -> None:
             st.error("対象の銘柄を1件以上選んでください。")
             return
         cache_key = current_ranking_source
+        st.session_state.pop(RANKING_RESTORED_JOB_STATE_KEY, None)
         _touch_ranking_client_session(force=True)
         start_ranking_build_job(
             RankingBuildRequest(
@@ -8645,14 +8649,18 @@ def _render_market_data_ranking() -> None:
         )
         st.rerun()
 
+    completed_job = get_ranking_job(current_ranking_source)
+    if restore_notice and completed_job is not None and completed_job.status != "running":
+        st.session_state[RANKING_RESTORED_JOB_STATE_KEY] = completed_job.job_id
+
     _render_ranking_background_job(current_ranking_source)
 
-    completed_job = get_ranking_job(current_ranking_source)
     history_pending_job_id = str(st.session_state.get(RANKING_JOB_HISTORY_PENDING_STATE_KEY) or "")
     if (
         completed_job is not None
         and completed_job.status == "completed"
         and completed_job.job_id == history_pending_job_id
+        and completed_job.job_id != st.session_state.get(RANKING_RESTORED_JOB_STATE_KEY)
     ):
         st.session_state.pop(RANKING_JOB_HISTORY_PENDING_STATE_KEY, None)
         rows = completed_job.rows
@@ -8723,7 +8731,11 @@ def _render_market_data_ranking() -> None:
             st.session_state[MARKET_DATA_RANKING_STATE_KEY] = cached_rows
             st.session_state[MARKET_DATA_RANKING_ERROR_STATE_KEY] = cached_error_rows
             st.session_state[MARKET_DATA_RANKING_SOURCE_STATE_KEY] = current_ranking_source
-            st.session_state[MARKET_DATA_RANKING_UPDATED_AT_STATE_KEY] = "再接続後に復元"
+            st.session_state[MARKET_DATA_RANKING_UPDATED_AT_STATE_KEY] = (
+                _ranking_job_result_time(completed_job)
+                if completed_job is not None and completed_job.status == "completed"
+                else "作成日時不明"
+            )
     rows = st.session_state.get(MARKET_DATA_RANKING_STATE_KEY, [])
     error_rows = st.session_state.get(MARKET_DATA_RANKING_ERROR_STATE_KEY, [])
     ranking_source = str(st.session_state.get(MARKET_DATA_RANKING_SOURCE_STATE_KEY, ""))
@@ -10135,7 +10147,7 @@ def _render_ranking_background_job(cache_key: str) -> None:
     if not cache_key:
         return
     job = get_ranking_job(cache_key)
-    if job is None:
+    if job is None or job.job_id == st.session_state.get(RANKING_RESTORED_JOB_STATE_KEY):
         return
     if job.status == "running":
         st.markdown(
@@ -10170,11 +10182,16 @@ def _render_ranking_background_job(cache_key: str) -> None:
             adopted_job_id=RANKING_JOB_ADOPTED_STATE_KEY,
             history_pending_job_id=RANKING_JOB_HISTORY_PENDING_STATE_KEY,
         ),
-        updated_at=datetime.now().strftime("%Y-%m-%d %H:%M"),
+        updated_at=_ranking_job_result_time(job),
     )
     if adopted:
         st.rerun()
-    st.success("ランキング作成が完了しました。")
+
+
+def _ranking_job_result_time(job: RankingJobSnapshot) -> str:
+    elapsed = max(0.0, perf_time.monotonic() - job.updated_at)
+    completed_at = datetime.now(ZoneInfo("Asia/Tokyo")) - timedelta(seconds=elapsed)
+    return completed_at.strftime("%Y-%m-%d %H:%M JST")
 
 
 def _touch_ranking_client_session(*, force: bool = False) -> bool:
@@ -12476,6 +12493,32 @@ def _cockpit_preview_state_from_session():
         keys=_cockpit_preview_session_keys(),
         preview_from_value=lambda value: value if isinstance(value, MarketDataPreview) else None,
     )
+
+
+def _adopt_cockpit_preview_for_current_user(preview: MarketDataPreview) -> None:
+    adopt_cockpit_preview(
+        cast(CockpitSessionState, st.session_state),
+        preview=preview,
+        keys=_cockpit_preview_session_keys(),
+    )
+    st.session_state["smai_cockpit_preview_user"] = st.session_state.get("smai_current_user_id")
+
+
+def _copilot_stock_report_context(symbol: str) -> DecisionReportContext | None:
+    state = _cockpit_preview_state_from_session()
+    preview = state.preview
+    if (
+        preview is None
+        or state.status != "OK"
+        or not preview.bars
+        or _market_data_preview_symbol(preview).upper() != symbol
+        or not st.session_state.get("smai_current_user_id")
+        or st.session_state.get("smai_cockpit_preview_user")
+        != st.session_state.get("smai_current_user_id")
+    ):
+        return None
+
+    return stock_report_from_preview(symbol, preview)
 
 
 def _market_data_preview_advanced_forecast_rows(

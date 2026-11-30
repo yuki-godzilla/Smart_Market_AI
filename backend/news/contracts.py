@@ -239,6 +239,7 @@ class NewsDashboardSnapshot(StrictBaseModel):
     generated_at: datetime
     fetched_at: datetime | None = None
     freshness_status: NewsFreshnessStatus = "unknown"
+    is_sample: bool = False
     stream_headlines: list[NewsHeadlineCard] = Field(default_factory=list)
     heatmap_cells: list[NewsHeatmapCell] = Field(default_factory=list)
     category_lanes: list[NewsCategoryLane] = Field(default_factory=list)

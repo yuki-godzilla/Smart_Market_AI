@@ -10,7 +10,6 @@ from urllib.parse import quote
 
 import pandas as pd
 import streamlit as st
-from zoneinfo import ZoneInfo
 
 import backend.news.sources as news_sources
 from backend.news import (
@@ -51,12 +50,16 @@ from ui.news_controller import load_news_dashboard_snapshot
 from ui.news_display_policy import (
     MATERIAL_LABELS,
     MATERIAL_TONES,
+    NEWS_DISPLAY_TIMEZONE,
+    NEWS_DISPLAY_TIMEZONE_LABEL,
     RADAR_DATA_STATUS_LABELS,
     RADAR_MATERIAL_TONE_LABELS,
     RADAR_PROVENANCE_LABELS,
     freshness_label,
     material_label,
+    news_dashboard_freshness_badge_html,
 )
+from ui.news_display_policy import datetime_label as _datetime_label
 from ui.news_interpretation import render_news_interpretation_panel
 from ui.news_state import (
     NEWS_RADAR_SESSION_OWNER_STATE_KEY as _NEWS_RADAR_SESSION_OWNER_STATE_KEY,
@@ -90,8 +93,6 @@ NEWS_DIRECT_SYMBOL_DISPLAY_LIMIT = 8
 NEWS_INFERRED_SYMBOL_DISPLAY_LIMIT = 3
 NEWS_MARKET_PROXY_SYMBOL_DISPLAY_LIMIT = 5
 NEWS_SYMBOL_DISPLAY_TOTAL_LIMIT = 8
-NEWS_DISPLAY_TIMEZONE = ZoneInfo("Asia/Tokyo")
-NEWS_DISPLAY_TIMEZONE_LABEL = "JST"
 # Keep a bounded rotating pool, while showing only three readable cards at a
 # time.  The source snapshot is already normalized and bounded separately.
 NEWS_FEATURED_HEADLINE_PAGE_SIZE = 3
@@ -465,7 +466,7 @@ def render_news_dashboard_page(
 
     _render_refresh_controls()
     _render_status_message()
-    _render_update_warning(status)
+    _render_update_warning(status, is_sample=snapshot.is_sample)
     symbol_name_map = _news_symbol_name_map()
     today_candidate_map = _radar_candidate_map_for_snapshot(snapshot)
     market_tab, news_tab = st.tabs(["市場レーダー", "ニュース一覧"])
@@ -928,6 +929,7 @@ def news_dashboard_filtered_snapshot(
         generated_at=snapshot.generated_at,
         fetched_at=snapshot.fetched_at,
         freshness_status=snapshot.freshness_status,
+        is_sample=snapshot.is_sample,
         stream_headlines=stream_cards,
         heatmap_cells=heatmap_cells,
         category_lanes=lanes,
@@ -1027,27 +1029,6 @@ def combine_news_watchlist_symbols(
         seen.add(cleaned)
         normalized.append(cleaned)
     return normalized
-
-
-def news_dashboard_freshness_badge_html(
-    snapshot: NewsDashboardSnapshot,
-) -> str:
-    """Return the small freshness badge shown in the Investment Radar title."""
-
-    freshness = _freshness_label(snapshot.freshness_status)
-    fetched_at = snapshot.fetched_at or snapshot.generated_at
-    fetched_at_label = _datetime_label(fetched_at)
-    return (
-        '<div class="investment-news-freshness-badge" '
-        f'aria-label="情報鮮度 {html.escape(freshness)} '
-        f'取得時刻 {html.escape(fetched_at_label)}">'
-        '<span class="investment-news-freshness-status">'
-        '<span class="investment-news-freshness-label">情報鮮度</span>'
-        f'<strong class="investment-news-freshness-value">{html.escape(freshness)}</strong>'
-        "</span>"
-        f'<span class="investment-news-freshness-time">取得 {html.escape(fetched_at_label)}</span>'
-        "</div>"
-    )
 
 
 def _heatmap_cell_row(cell: object) -> dict[str, object]:
@@ -1875,11 +1856,10 @@ def _render_status_message() -> None:
         st.toast(str(message), icon="✅")
 
 
-def _render_update_warning(status: NewsUpdateStatus) -> None:
+def _render_update_warning(status: NewsUpdateStatus, *, is_sample: bool) -> None:
     if status.last_error_type:
-        st.warning(
-            "ニュース更新で確認が必要な状態です。前回保存データまたはデモ表示を使っています。"
-        )
+        source = "サンプル" if is_sample else "前回取得したニュース"
+        st.warning(f"ニュースの更新に失敗しました。{source}を表示しています。")
 
 
 def _render_news_detail_filters(
@@ -3825,13 +3805,6 @@ def _source_type_label(source_type: str) -> str:
         "news": "ニュース",
         "provider": "Provider",
     }.get(source_type, source_type)
-
-
-def _datetime_label(value: datetime | None) -> str:
-    if value is None:
-        return "未確認"
-    local_value = value.astimezone(NEWS_DISPLAY_TIMEZONE)
-    return f"{local_value.strftime('%Y-%m-%d %H:%M')} {NEWS_DISPLAY_TIMEZONE_LABEL}"
 
 
 def _price_change_label(value: float | None, *, inferred: bool = False) -> str:

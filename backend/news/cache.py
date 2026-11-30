@@ -72,6 +72,16 @@ def normalize_snapshot_for_cache(
         generated_at=snapshot.generated_at,
         fetched_at=snapshot.fetched_at,
         freshness_status=snapshot.freshness_status,
+        is_sample=snapshot.is_sample
+        or bool(
+            stream_headlines
+            and all(
+                card.source_name is not None
+                and card.source_name.startswith("SMAI ")
+                and card.source_name.endswith(" Fixture")
+                for card in stream_headlines
+            )
+        ),
         stream_headlines=stream_headlines,
         heatmap_cells=heatmap_cells,
         category_lanes=category_lanes,

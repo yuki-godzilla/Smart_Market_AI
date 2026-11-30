@@ -4301,8 +4301,9 @@ div[data-testid="stChatMessage"] [data-testid="stMarkdownContainer"] p {
     overflow: hidden;
 }
 
-[data-testid="stAppViewContainer"] .main .block-container:has(.smai-copilot-composer-toolbar) {
-    padding-bottom: 8.5rem;
+[data-testid="stMainBlockContainer"]:has(.smai-copilot-composer-toolbar),
+.stAppViewMain > .block-container:has(.smai-copilot-composer-toolbar) {
+    padding-bottom: calc(var(--smai-copilot-composer-height, 8.5rem) + 1rem) !important;
 }
 
 div[data-testid="stHorizontalBlock"]:has(.smai-copilot-composer-toolbar):has(
@@ -4315,13 +4316,13 @@ div[data-testid="stElementContainer"]:has(.smai-copilot-composer-toolbar)
     div[data-testid="stHorizontalBlock"] {
     position: fixed;
     z-index: 850;
-    right: 0;
+    right: var(--smai-copilot-main-right, 0px);
     bottom: 0;
-    left: 336px;
+    left: var(--smai-copilot-main-left, 0px);
     box-sizing: border-box;
     width: auto;
     margin: 0;
-    padding: 0.62rem max(1.5rem, calc((100vw - 336px - var(--smai-chat-main-width)) / 2));
+    padding: 0.62rem max(1.5rem, calc((100vw - var(--smai-copilot-main-left, 0px) - var(--smai-chat-main-width)) / 2));
     border-top: 1px solid rgba(71, 85, 105, 0.54);
     background: linear-gradient(180deg, rgba(3, 10, 24, 0.9), rgba(3, 10, 24, 0.98));
     box-shadow: 0 -16px 40px rgba(0, 0, 0, 0.24);
@@ -6108,7 +6109,6 @@ div[data-testid="stChatInput"] textarea:focus {
     div[data-testid="stElementContainer"]:has(.smai-copilot-composer-toolbar)
         + div[data-testid="stElementContainer"]
         div[data-testid="stHorizontalBlock"] {
-        left: 0;
         padding-right: 0.75rem;
         padding-left: 0.75rem;
     }
@@ -8724,7 +8724,6 @@ div[data-testid="stDialog"] div[role="dialog"] {
     div[data-testid="stHorizontalBlock"]:has(.smai-copilot-composer-toolbar):has(
             div[data-testid="stForm"]
         ) {
-        left: 0;
         flex-wrap: nowrap;
         padding-right: 1.1rem;
         padding-left: 1.1rem;

@@ -46,6 +46,7 @@ class SmaiAssistantContext:
     notes: Sequence[str] = field(default_factory=tuple)
     suggested_questions: Sequence[str] = field(default_factory=tuple)
     priority: int = 50
+    report_context: DecisionReportContext | None = None
 
 
 def reset_assistant_contexts() -> None:

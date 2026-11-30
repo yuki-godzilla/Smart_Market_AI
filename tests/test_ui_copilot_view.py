@@ -75,7 +75,6 @@ from ui.views.copilot import (
     copilot_turn_plain_text,
     derive_assistant_runtime_status,
     investment_radar_loading_icon_html,
-    should_auto_scroll_chat,
 )
 
 
@@ -282,12 +281,6 @@ def test_copilot_warmup_auto_transition_handles_failed_and_timeout_attempts():
     )
 
 
-def test_chat_auto_scroll_only_when_message_count_increases():
-    assert should_auto_scroll_chat(1, 2) is True
-    assert should_auto_scroll_chat(2, 2) is False
-    assert should_auto_scroll_chat(3, 2) is False
-
-
 def test_model_selector_is_environment_only_selectbox_next_to_chat():
     source = Path("ui/views/copilot.py").read_text(encoding="utf-8")
 
@@ -334,7 +327,7 @@ def test_copilot_layout_uses_one_readable_chat_lane():
     assert "data-status-state" in copilot_source
     assert ":has(.smai-copilot-composer-toolbar)" in css
     assert "position: fixed;" in css
-    assert "padding-bottom: 8.5rem;" in css
+    assert "padding-bottom: calc(var(--smai-copilot-composer-height" in css
     assert 'div[data-testid="stTextInput"] input:is(:focus, :focus-visible)' in css
     assert 'input[aria-invalid="true"]' in css
     assert ".smai-copilot-response-meta summary" in css

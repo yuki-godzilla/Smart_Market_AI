@@ -89,6 +89,9 @@ PC固定入力欄のサイドバー重なりも修正した。
 Assistant履歴へ保存しない。ランキング、スコア、予測値、broker操作は変更しない。
 Assistant画面はheader、参照材料、会話、操作を1,080pxの共通レールへそろえ、
 iPad幅ではheader状態表示を別行に積んで説明文の欠けを防ぐ。
+銘柄を明示したAI調査更新・深掘り・確認レポートの依頼は、ローカル銘柄マスタと確認フローに接続する。
+失敗したAI調査は実行前確認を経て再試行できる。確認レポートには同じユーザー・銘柄の取得済み材料を使う。
+投資レーダーではサンプルを明記し、保存したニュースの鮮度と取得時刻を表示する。
 
 Phase 28-C2 adds a separate screen-wide `radar_overview_interpretation.v1` without changing the
 candidate-level contract. It is disabled by default and runs only after the explicit Radar overview

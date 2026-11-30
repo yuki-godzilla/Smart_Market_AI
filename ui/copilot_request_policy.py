@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import replace
+import re
+from dataclasses import dataclass, replace
+from typing import Literal
+from unicodedata import normalize
 
 from backend.assistant import AssistantToolPlanResult
 from backend.assistant.action_card_policy import is_explicit_news_refresh_request
@@ -9,6 +12,56 @@ from backend.assistant.conversation_mode import (
     route_assistant_conversation_mode,
 )
 from ui.components.assistant import SmaiAssistantContext
+from ui.symbol_universe import symbol_name, symbol_universe_csv_rows
+
+StockWorkflowIntent = Literal["research_update", "cockpit_deep_dive", "report_creation"]
+
+_STOCK_REQUESTS: tuple[tuple[StockWorkflowIntent, str], ...] = (
+    ("research_update", r"AI調査を?(?:更新|再取得)(?:して|したい)"),
+    (
+        "report_creation",
+        r"詳しく調べて[、,]?\s*確認レポートまで進めたい|確認レポートを作(?:って|りたい)",
+    ),
+    ("cockpit_deep_dive", r"詳しく(?:確認したい|見たい|調べて)|深掘り(?:したい|して)"),
+)
+
+
+@dataclass(frozen=True)
+class StockWorkflowRequest:
+    intent: StockWorkflowIntent
+    symbol: str | None
+    company: str | None = None
+
+
+def stock_workflow_request(message: str) -> StockWorkflowRequest | None:
+    text = normalize("NFKC", message).strip().rstrip("。! ")
+    for intent, command in _STOCK_REQUESTS:
+        match = re.fullmatch(
+            rf"(?:(?P<target>.+?)(?:について|の|を)\s*)?(?:{command})(?:ください|ほしい|です)?",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if match is None:
+            continue
+        target = (match["target"] or "").strip()
+        if not target:
+            return StockWorkflowRequest(intent, None)
+        if re.fullmatch(r"[0-9]{3}[0-9A-Z]", target.upper()):
+            target += ".T"
+        ticker = target.upper()
+        if re.fullmatch(r"[A-Z0-9][A-Z0-9.^=-]{0,15}", ticker):
+            if company := symbol_name(ticker):
+                return StockWorkflowRequest(intent, ticker, company)
+        query = target.casefold()
+        names = [
+            (row["symbol"], row["name"])
+            for row in symbol_universe_csv_rows()
+            if query == row["name"].casefold() or query in row.get("aliases", "").casefold().split()
+        ]
+        if len(names) == 1:
+            return StockWorkflowRequest(intent, *names[0])
+        return StockWorkflowRequest(intent, None)
+    return None
 
 
 def route_news_safe_conversation(message: str) -> AssistantConversationModeDecision:
@@ -88,3 +141,30 @@ def news_update_guidance(message: str) -> str | None:
         "ニュース更新は実行していません。更新する場合は"
         "「ニュースを更新して」と単独で入力してください。"
     )
+
+
+def known_research_company_name(*, symbol: object, symbol_query: object) -> str | None:
+    aliases = {
+        "7203.T": "トヨタ自動車",
+        "6758.T": "ソニーグループ",
+        "9432.T": "日本電信電話",
+        "8058.T": "三菱商事",
+        "9532.T": "大阪ガス",
+        "トヨタ": "トヨタ自動車",
+        "toyota": "トヨタ自動車",
+        "ソニー": "ソニーグループ",
+        "sony": "ソニーグループ",
+        "ntt": "日本電信電話",
+        "三菱商事": "三菱商事",
+        "大阪ガス": "大阪ガス",
+    }
+    clean_symbol = str(symbol or "").strip()
+    if clean_symbol in aliases:
+        return aliases[clean_symbol]
+    clean_query = str(symbol_query or "").strip()
+    if clean_query in aliases:
+        return aliases[clean_query]
+    lowered_query = clean_query.lower()
+    if lowered_query in aliases:
+        return aliases[lowered_query]
+    return None

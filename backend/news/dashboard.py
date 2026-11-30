@@ -207,7 +207,7 @@ def build_demo_news_dashboard_snapshot(
         generated_at=base_time,
         fetched_at=base_time - timedelta(minutes=2),
         freshness_status="latest",
-    )
+    ).model_copy(update={"is_sample": True})
 
 
 def _build_category_lanes(headlines: Sequence[NewsHeadlineCard]) -> list[NewsCategoryLane]:

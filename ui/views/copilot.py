@@ -4,7 +4,7 @@ import html
 import json
 import os
 import time
-from collections.abc import MutableMapping
+from collections.abc import Callable, MutableMapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,7 +14,6 @@ from uuid import uuid4
 
 import httpx
 import streamlit as st
-import streamlit.components.v1 as components
 from zoneinfo import ZoneInfo
 
 from backend.assistant import (
@@ -61,6 +60,9 @@ from backend.assistant import (
     cancel_session as cancel_assistant_workflow_session,
 )
 from backend.assistant import (
+    mark_running as mark_assistant_workflow_step_running,
+)
+from backend.assistant import (
     retry_step as retry_assistant_workflow_step,
 )
 from backend.assistant import (
@@ -104,6 +106,11 @@ from ui.components.assistant import (
 )
 from ui.components.assistant_action_confirm import assistant_action_confirmation_html
 from ui.components.assistant_action_result import assistant_action_result_card_html
+from ui.components.assistant_chat_layout import (
+    chat_scroll_marker,
+    mount_chat_layout,
+    render_chat_actions_scroll_marker,
+)
 from ui.components.downloads import (
     render_markdown_copy,
     render_markdown_download,
@@ -149,9 +156,11 @@ from ui.copilot_model_policy import (
     profile_for_model,
     profile_model_matches_option,
 )
+from ui.copilot_request_policy import known_research_company_name as _known_research_company_name
 from ui.copilot_request_policy import (
     news_update_guidance,
     route_news_safe_conversation,
+    stock_workflow_request,
     ungrounded_news_reply,
 )
 from ui.copilot_response_router import (
@@ -168,6 +177,11 @@ from ui.copilot_runtime import (
     complete_assistant_request_status,
     derive_assistant_runtime_status,
     update_assistant_runtime_status,
+)
+from ui.copilot_stock_workflow import (
+    active_stock_workflow_context,
+    assistant_action_report_context,
+    build_stock_workflow_turn,
 )
 from ui.copilot_streaming import stream_chunks as _stream_chunks
 from ui.notification_events import publish_assistant_report_artifact_completion
@@ -188,7 +202,6 @@ COPILOT_LLM_MODEL_REASON_STATE_KEY = "smai_copilot_llm_model_reason"
 COPILOT_GATEWAY_DIAGNOSTIC_STATE_KEY = "smai_copilot_gateway_diagnostic"
 COPILOT_WARMUP_AUTO_TRANSITION_STATE_KEY = "smai_copilot_warmup_auto_transition"
 COPILOT_WARMUP_READY_NOTICE_STATE_KEY = "smai_copilot_warmup_ready_notice"
-COPILOT_CHAT_LAST_SCROLL_COUNT_STATE_KEY = "smai_copilot_chat_last_scroll_count"
 COPILOT_DISPLAY_TIMEZONE = ZoneInfo("Asia/Tokyo")
 COPILOT_PENDING_DECISION_REPORT_DRAFT_STATE_KEY = "pending_decision_report_draft"
 COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY = "smai_copilot_pending_action_confirm"
@@ -906,35 +919,18 @@ def _copilot_turn_rows_html(turn: dict[str, str]) -> str:
 
 def _copilot_thread_html(turns: list[dict[str, str]]) -> str:
     rows = "".join(_copilot_turn_rows_html(turn) for turn in turns)
-    return f'<div class="smai-copilot-thread">{rows}<div id="smai-copilot-latest"></div></div>'
+    return f'<div class="smai-copilot-thread">{rows}{chat_scroll_marker(turns[-1])}</div>'
 
 
-def should_auto_scroll_chat(previous_count: int, current_count: int) -> bool:
-    return current_count > previous_count
-
-
-def _auto_scroll_chat_if_needed(turns: list[dict[str, str]]) -> None:
-    if not turns or str(turns[-1].get("status", "")) != "complete":
-        return
-    current = len(turns)
-    previous = int(st.session_state.get(COPILOT_CHAT_LAST_SCROLL_COUNT_STATE_KEY, 0) or 0)
-    st.session_state[COPILOT_CHAT_LAST_SCROLL_COUNT_STATE_KEY] = current
-    if not should_auto_scroll_chat(previous, current):
-        return
-    components.html(
-        """<script>
-        const doc = window.parent.document;
-        const target = doc.getElementById('smai-copilot-latest');
-        if (target) target.scrollIntoView({behavior:'smooth', block:'end'});
-        </script>""",
-        height=0,
-    )
-
-
-def render_copilot_workspace_page() -> None:
+def render_copilot_workspace_page(
+    *,
+    stock_report_context: Callable[[str], DecisionReportContext | None] | None = None,
+) -> None:
     contexts = copilot_context_options()
     context_by_id = {context.context_id: context for context in contexts}
     history = _copilot_history()
+    if stock_context := active_stock_workflow_context(history, stock_report_context):
+        context_by_id[stock_context.context_id] = stock_context
     settings = get_settings()
     runtime_config = copilot_gateway_runtime_config(settings)
     runtime_config, warmup_status = _start_copilot_llm_warmup(
@@ -947,7 +943,7 @@ def render_copilot_workspace_page() -> None:
         history=history,
         runtime_config=runtime_config,
     )
-    clear = _render_new_conversation_action()
+    _render_new_conversation_action()
     _render_material_status(_active_context_from_history(history, context_by_id))
     if warmup_status.state in {"not_started", "warming", "retrying", "model_loading"}:
         _render_copilot_warmup_monitor(
@@ -963,19 +959,6 @@ def render_copilot_workspace_page() -> None:
             "SMAIナビの準備ができました。銘柄・予測・ニュース・根拠資料を確認できます。",
             icon="✅",
         )
-    if clear:
-        st.session_state[COPILOT_CHAT_HISTORY_STATE_KEY] = []
-        st.session_state[COPILOT_CONVERSATION_ID_STATE_KEY] = _new_conversation_id()
-        st.session_state[COPILOT_ACTIVE_INTENT_STATE_KEY] = "free_chat"
-        st.session_state[COPILOT_PENDING_REQUEST_STATE_KEY] = None
-        st.session_state[COPILOT_PENDING_STREAM_STATE_KEY] = ""
-        st.session_state[COPILOT_SUPPRESS_SUBMIT_STATE_KEY] = False
-        st.session_state.pop(COPILOT_RUNTIME_STATUS_STATE_KEY, None)
-        st.session_state.pop(COPILOT_GATEWAY_DIAGNOSTIC_STATE_KEY, None)
-        st.session_state.pop(COPILOT_PENDING_DECISION_REPORT_DRAFT_STATE_KEY, None)
-        st.session_state.pop(COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY, None)
-        st.rerun()
-
     chat_placeholder = st.empty()
     _render_chat_thread(history, placeholder=chat_placeholder)
     if isinstance(st.session_state.get(COPILOT_PENDING_REQUEST_STATE_KEY), dict):
@@ -1009,6 +992,10 @@ def render_copilot_workspace_page() -> None:
         st.rerun()
     _render_pending_decision_report_draft_preview()
     _render_latest_turn_export_actions(_copilot_history())
+    render_chat_actions_scroll_marker(
+        history[-1] if history else {},
+        confirming=bool(st.session_state.get(COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY)),
+    )
     st.session_state.pop(COPILOT_SUPPRESS_SUBMIT_STATE_KEY, None)
     suggestions_placeholder = st.empty()
     with suggestions_placeholder.container():
@@ -1045,8 +1032,11 @@ def render_copilot_workspace_page() -> None:
         )
 
     prompt, runtime_config = _render_chat_composer(runtime_config)
+    mount_chat_layout()
 
     if prompt:
+        if _append_stock_request(prompt, context_by_id["copilot_cockpit_overview"]):
+            st.rerun()
         conversation_decision = route_news_safe_conversation(prompt)
         if conversation_decision.conversation_mode == "research_plan":
             research_plan = build_assistant_research_tool_plan(prompt, conversation_decision)
@@ -1093,6 +1083,19 @@ def render_copilot_workspace_page() -> None:
         )
         if is_explicit_news_refresh_request(prompt):
             st.rerun()
+
+
+def _reset_copilot_conversation() -> None:
+    st.session_state[COPILOT_CHAT_HISTORY_STATE_KEY] = []
+    st.session_state[COPILOT_CONVERSATION_ID_STATE_KEY] = _new_conversation_id()
+    st.session_state[COPILOT_ACTIVE_INTENT_STATE_KEY] = "free_chat"
+    st.session_state[COPILOT_PENDING_REQUEST_STATE_KEY] = None
+    st.session_state[COPILOT_PENDING_STREAM_STATE_KEY] = ""
+    st.session_state[COPILOT_SUPPRESS_SUBMIT_STATE_KEY] = False
+    st.session_state.pop(COPILOT_RUNTIME_STATUS_STATE_KEY, None)
+    st.session_state.pop(COPILOT_GATEWAY_DIAGNOSTIC_STATE_KEY, None)
+    st.session_state.pop(COPILOT_PENDING_DECISION_REPORT_DRAFT_STATE_KEY, None)
+    st.session_state.pop(COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY, None)
 
 
 def _render_copilot_header(
@@ -1350,18 +1353,20 @@ def copilot_loading_panel_html(
     )
 
 
-def _render_new_conversation_action() -> bool:
+def _render_new_conversation_action() -> None:
     st.markdown(
         '<div class="smai-copilot-chat-actions-anchor" aria-hidden="true"></div>',
         unsafe_allow_html=True,
     )
     _, clear_col = st.columns([0.78, 0.22], gap="small", vertical_alignment="center")
     with clear_col:
-        return st.button(
+        if st.button(
             "新しい会話",
             key="smai_copilot_new_conversation",
             use_container_width=True,
-        )
+        ):
+            _reset_copilot_conversation()
+            st.rerun()
 
 
 def _render_chat_thread(turns: list[dict[str, str]], *, placeholder: Any | None = None) -> None:
@@ -1379,12 +1384,10 @@ def _render_chat_thread(turns: list[dict[str, str]], *, placeholder: Any | None 
     )
     if pending_index is None:
         _render_chat_markup(_copilot_thread_html(turns), placeholder=placeholder)
-        _auto_scroll_chat_if_needed(turns)
         return
 
     _render_streaming_turn(turns[:pending_index], turns[pending_index], placeholder=placeholder)
     st.session_state[COPILOT_PENDING_STREAM_STATE_KEY] = ""
-    _auto_scroll_chat_if_needed(turns)
 
 
 def _render_chat_markup(markup: str, *, placeholder: Any | None = None) -> None:
@@ -1637,6 +1640,18 @@ def _pending_turn(
     }
 
 
+def _append_stock_request(prompt: str, fallback: SmaiAssistantContext) -> bool:
+    request = stock_workflow_request(prompt)
+    if request is None:
+        return False
+    user_id = str(st.session_state.get("smai_current_user_id") or "default")
+    turn = build_stock_workflow_turn(
+        question=prompt, request=request, user_id=user_id, fallback=fallback
+    )
+    st.session_state[COPILOT_CHAT_HISTORY_STATE_KEY] = [*_copilot_history(), turn]
+    return True
+
+
 def _append_research_tool_plan_turn(
     *,
     context: SmaiAssistantContext,
@@ -1744,6 +1759,9 @@ def _render_confirmable_assistant_action(
                 context=context,
                 confirmed=False,
             )
+            st.session_state.pop(COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY, None)
+            return True
+        if _first_confirmable_action_id(turn) != action_id:
             st.session_state.pop(COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY, None)
             return True
         pending_target = pending.get("target")
@@ -2051,36 +2069,7 @@ def _render_assistant_action_confirmation(
             key=f"smai_copilot_execute_action_{action_id}_{turn.get('turn_id', '')}",
             use_container_width=True,
         ):
-            loading_slot = st.empty()
-            if action_id == "refresh_news":
-                loading_headlines, loading_headline_note = workflow_loading_headlines_from_cache()
-                loading_slot.markdown(
-                    workflow_loading_html(
-                        title="最新ニュースを更新中",
-                        message="外部ニュースを取得し、重複を除いて整理しています。",
-                        current_step="投資レーダーの表示データを更新しています。",
-                        progress=0.35,
-                        mode="blocking",
-                        headlines=loading_headlines,
-                        headline_note=loading_headline_note,
-                    ),
-                    unsafe_allow_html=True,
-                )
-            try:
-                result = _execute_confirmed_assistant_action(
-                    turn,
-                    action_id=action_id,
-                    context=context,
-                )
-            finally:
-                loading_slot.empty()
-            _record_assistant_action_result(
-                turn_id=str(turn.get("turn_id", "")),
-                result=result,
-                context=context,
-                confirmed=True,
-            )
-            st.session_state.pop(COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY, None)
+            _run_confirmed_assistant_action(turn, action_id=action_id, context=context)
             return True
     with cancel_col:
         if st.button(
@@ -2100,6 +2089,47 @@ def _render_assistant_action_confirmation(
     return False
 
 
+def _run_confirmed_assistant_action(
+    turn: dict[str, str], *, action_id: str, context: SmaiAssistantContext
+) -> None:
+    loading_slot = st.empty()
+    if action_id == "refresh_news":
+        loading_headlines, loading_headline_note = workflow_loading_headlines_from_cache()
+        loading_slot.markdown(
+            workflow_loading_html(
+                title="最新ニュースを更新中",
+                message="外部ニュースを取得し、重複を除いて整理しています。",
+                current_step="投資レーダーの表示データを更新しています。",
+                progress=0.35,
+                mode="blocking",
+                headlines=loading_headlines,
+                headline_note=loading_headline_note,
+            ),
+            unsafe_allow_html=True,
+        )
+    session = _workflow_session_from_turn(turn)
+    if session is not None and session.active_step_id:
+        running = mark_assistant_workflow_step_running(
+            session, session.active_step_id, confirmed=True
+        )
+        _record_workflow_session_state(turn_id=turn["turn_id"], session=running)
+    try:
+        result = _execute_confirmed_assistant_action(
+            turn,
+            action_id=action_id,
+            context=context,
+        )
+        _record_assistant_action_result(
+            turn_id=str(turn.get("turn_id", "")),
+            result=result,
+            context=context,
+            confirmed=True,
+        )
+    finally:
+        st.session_state.pop(COPILOT_PENDING_ACTION_CONFIRM_STATE_KEY, None)
+        loading_slot.empty()
+
+
 def _execute_confirmed_assistant_action(
     turn: dict[str, str],
     *,
@@ -2117,7 +2147,7 @@ def _execute_confirmed_assistant_action(
         action_id,
         backend_context,
         payload={
-            "report_context": assistant_context_to_report_context(context),
+            "report_context": assistant_action_report_context(context),
             "user_question": str(turn.get("question", "")),
             "assistant_answer": str(turn.get("answer", "")),
             "symbol": _assistant_action_symbol(turn, context),
@@ -2307,15 +2337,26 @@ def _latest_confirmable_assistant_action_turn(
     if str(turn.get("status", "")) != "complete":
         return None
     action_id = _first_confirmable_action_id(turn)
-    if not action_id or _turn_has_action_result(turn, action_id):
+    if not action_id:
         return None
     return turn, action_id
 
 
 def _first_confirmable_action_id(turn: dict[str, str]) -> str:
-    session = _assistant_workflow_session_dict(turn)
-    if session:
-        return _first_confirmable_action_id_from_session(turn, session)
+    if turn.get("assistant_workflow_session"):
+        session = _workflow_session_from_turn(turn)
+        if session is None or session.status != "active":
+            return ""
+        step = _workflow_session_active_step(session)
+        if (
+            step is not None
+            and step.status == "waiting_confirmation"
+            and step.requires_confirmation
+            and not step.disabled_reason
+            and step.action_id in COPILOT_CONFIRMABLE_ACTION_IDS
+        ):
+            return step.action_id or ""
+        return ""
     if str(turn.get("assistant_workflow_session_gate", "")).strip() == "blocked":
         return ""
     workflow = _assistant_guided_workflow_dict(turn)
@@ -2345,30 +2386,6 @@ def _first_confirmable_action_id(turn: dict[str, str]) -> str:
         if _turn_has_action_result(turn, action_id):
             continue
         if not bool(step.get("requires_confirmation")):
-            continue
-        return action_id
-    return ""
-
-
-def _first_confirmable_action_id_from_session(
-    turn: dict[str, str],
-    session: dict[str, object],
-) -> str:
-    if str(session.get("status", "")).strip() in {"completed", "cancelled", "failed"}:
-        return ""
-    steps = session.get("steps")
-    if not isinstance(steps, list):
-        return ""
-    terminal_statuses = {"done", "running", "failed", "skipped", "cancelled", "blocked"}
-    for step in steps:
-        if not isinstance(step, dict):
-            continue
-        action_id = str(step.get("action_id", "")).strip()
-        if action_id not in COPILOT_CONFIRMABLE_ACTION_IDS:
-            continue
-        if not bool(step.get("requires_confirmation")):
-            continue
-        if str(step.get("status", "")).strip() in terminal_statuses:
             continue
         return action_id
     return ""
@@ -2409,6 +2426,7 @@ def _assistant_action_symbol(
 ) -> str:
     return (
         str(turn.get("decision_report_symbol", "")).strip()
+        or str(turn.get("symbol", "")).strip()
         or _assistant_workflow_target_symbol(turn)
         or str(context.summary.get("銘柄", "")).strip()
         or str(context.summary.get("symbol", "")).strip()
@@ -2473,6 +2491,7 @@ def _assistant_action_company_name(
 ) -> str:
     return (
         str(turn.get("decision_report_company_name", "")).strip()
+        or str(turn.get("company_name", "")).strip()
         or str(context.summary.get("会社名", "")).strip()
         or str(context.summary.get("company_name", "")).strip()
     )
@@ -2576,7 +2595,7 @@ def _render_pending_decision_report_draft_preview() -> None:
                 )
         with cancel_col:
             if st.button(
-                "キャンセル",
+                "プレビューを閉じる",
                 key=f"smai_copilot_report_draft_cancel_{draft.get('turn_id', '')}",
                 use_container_width=True,
             ):
@@ -3997,7 +4016,7 @@ def _assistant_backend_context_for_ui_context(
         user_question=question,
         page_state={key: value for key, value in page_state.items() if value},
         material_state=material_state,
-        report_context=assistant_context_to_report_context(context),
+        report_context=assistant_action_report_context(context),
         metadata={"ui_context_id": context.context_id},
     )
     return assistant_context
@@ -4075,10 +4094,11 @@ def _copilot_history() -> list[dict[str, str]]:
     if not isinstance(raw_history, list):
         raw_history = []
         st.session_state[COPILOT_CHAT_HISTORY_STATE_KEY] = raw_history
+    user_id = str(st.session_state.get("smai_current_user_id") or "default")
     return [
         {str(key): str(value) for key, value in item.items()}
         for item in raw_history
-        if isinstance(item, dict)
+        if isinstance(item, dict) and item.get("stock_workflow_user_id", user_id) == user_id
     ]
 
 
@@ -4214,6 +4234,7 @@ def _render_streaming_turn(
                 '<div class="smai-copilot-thread">'
                 f"{previous_rows}{user_row}"
                 f'{_assistant_bubble_html(answer=partial, detail_html="")}'
+                f"{chat_scroll_marker(turn, streaming=True)}"
                 "</div>"
             ),
             unsafe_allow_html=True,
@@ -4224,7 +4245,7 @@ def _render_streaming_turn(
             '<div class="smai-copilot-thread">'
             f"{previous_rows}{user_row}"
             f"{_assistant_bubble_html(answer=answer, detail_html=copilot_answer_detail_html(turn))}"
-            '<div id="smai-copilot-latest"></div>'
+            f"{chat_scroll_marker(turn)}"
             "</div>"
         ),
         unsafe_allow_html=True,
@@ -4266,33 +4287,6 @@ def _research_plan_company_name(plan: AssistantResearchToolPlan) -> str | None:
         symbol=getattr(plan, "symbol", None),
         symbol_query=getattr(plan, "symbol_query", None),
     )
-
-
-def _known_research_company_name(*, symbol: object, symbol_query: object) -> str | None:
-    aliases = {
-        "7203.T": "トヨタ自動車",
-        "6758.T": "ソニーグループ",
-        "9432.T": "日本電信電話",
-        "8058.T": "三菱商事",
-        "9532.T": "大阪ガス",
-        "トヨタ": "トヨタ自動車",
-        "toyota": "トヨタ自動車",
-        "ソニー": "ソニーグループ",
-        "sony": "ソニーグループ",
-        "ntt": "日本電信電話",
-        "三菱商事": "三菱商事",
-        "大阪ガス": "大阪ガス",
-    }
-    clean_symbol = str(symbol or "").strip()
-    if clean_symbol in aliases:
-        return aliases[clean_symbol]
-    clean_query = str(symbol_query or "").strip()
-    if clean_query in aliases:
-        return aliases[clean_query]
-    lowered_query = clean_query.lower()
-    if lowered_query in aliases:
-        return aliases[lowered_query]
-    return None
 
 
 def _tool_plan_display_copy(
@@ -4472,7 +4466,7 @@ def _assistant_workflow_session_step_html(
     active_label = "現在の手順" if str(step.get("step_id", "")).strip() == active_step_id else ""
     action = get_assistant_action(action_id) if action_id else None
     action_label = action.label if action else _workflow_kind_label(step)
-    href = _assistant_tool_plan_navigation_href(action_id)
+    href = _assistant_tool_plan_navigation_href(action_id, symbol=str(step.get("symbol") or ""))
     action_html = (
         '<a class="smai-copilot-tool-plan-link" '
         f'href="{html.escape(href, quote=True)}" target="_self">開く</a>'
@@ -4658,7 +4652,7 @@ def _clean_optional_tool_plan_text(value: object) -> str:
     return str(value).strip()
 
 
-def _assistant_tool_plan_navigation_href(action_id: str) -> str:
+def _assistant_tool_plan_navigation_href(action_id: str, *, symbol: str = "") -> str:
     page_by_action = {
         "open_ranking": SIDEMENU_PAGE_RANKING,
         "open_cockpit": SIDEMENU_PAGE_COCKPIT,
@@ -4670,7 +4664,10 @@ def _assistant_tool_plan_navigation_href(action_id: str) -> str:
     page = page_by_action.get(action_id)
     if not page:
         return ""
-    return "?" + urlencode({"smai_page": page})
+    params: dict[str, str] = {"smai_page": page}
+    if page == SIDEMENU_PAGE_COCKPIT and symbol:
+        params["smai_symbol"] = symbol
+    return "?" + urlencode(params)
 
 
 def _assistant_tool_plan_inline_items(value: object, label: str) -> str:

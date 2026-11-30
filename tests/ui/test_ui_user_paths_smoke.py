@@ -199,6 +199,17 @@ def test_path_3_ask_assistant_and_keep_the_composer_usable(
             assert "銘柄ランキング" in assistant_body
             assert "投資レーダー" in assistant_body
             composer.wait_for(state="visible", timeout=30_000)
+            page.wait_for_function(
+                """() => {
+                    const last = document.querySelector('#smai-copilot-latest[data-status="complete"]');
+                    const bar = document.querySelector('.smai-copilot-composer-toolbar')
+                        ?.closest('[data-testid="stHorizontalBlock"]');
+                    if (!last || !bar) return false;
+                    const end = last.getBoundingClientRect().bottom;
+                    return end > 0 && end <= bar.getBoundingClientRect().top + 2;
+                }""",
+                timeout=15_000,
+            )
 
             composer.fill("ニュースを更新して")
             page.get_by_role("button", name="送信", exact=True).click()

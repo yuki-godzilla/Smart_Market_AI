@@ -23,6 +23,11 @@ def material_status(context: SmaiAssistantContext) -> tuple[tuple[str, str], ...
     has_research = has_data and any(term in text for term in ("research", "rag", "根拠"))
     has_forecast = has_data and any(term in text for term in ("forecast", "予測", "ai予測"))
     has_price = has_data and any(term in text for term in ("価格", "chart", "cockpit", "ranking"))
+    if context.report_context is not None:
+        titles = {section.title for section in context.report_context.sections}
+        has_price = "価格" in titles
+        has_forecast = "AI予測" in titles
+        has_research = "根拠資料" in titles
     return (
         ("価格", "あり" if has_price else "なし"),
         ("AI予測", "あり" if has_forecast else "なし"),

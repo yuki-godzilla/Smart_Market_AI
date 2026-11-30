@@ -1,6 +1,8 @@
 import json
 from datetime import UTC, datetime
 
+import pytest
+
 from backend.assistant import (
     AssistantActionResult,
     apply_action_result,
@@ -11,6 +13,7 @@ from backend.assistant import (
 )
 from ui.components.assistant_action_confirm import assistant_action_confirmation_html
 from ui.components.assistant_action_result import assistant_action_result_card_html
+from ui.copilot_request_policy import stock_workflow_request
 from ui.views.copilot import (
     _apply_workflow_session_control,
     _assistant_action_confirm_label,
@@ -22,6 +25,37 @@ from ui.views.copilot import (
     _workflow_session_control_options,
     copilot_answer_detail_html,
 )
+
+
+@pytest.mark.parametrize(
+    "question,intent,symbol",
+    [
+        ("7203.TのAI調査を更新して", "research_update", "7203.T"),
+        ("７２０３を詳しく確認したい", "cockpit_deep_dive", "7203.T"),
+        ("7203.Tを詳しく調べて、確認レポートまで進めたい", "report_creation", "7203.T"),
+        ("トヨタのAI調査を更新して", "research_update", "7203.T"),
+        ("XYNO.TのAI調査を更新して", "research_update", None),
+        ("7203.Tと6758.TのAI調査を更新して", "research_update", None),
+        ("AI調査を更新して", "research_update", None),
+    ],
+)
+def test_stock_request_resolves_a_single_local_symbol(question, intent, symbol):
+    request = stock_workflow_request(question)
+    assert request is not None
+    assert (request.intent, request.symbol) == (intent, symbol)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "7203.TのAI調査を更新してもいい？",
+        "7203.TのAI調査を更新しないで",
+        "7203.TのAI調査を更新する方法を教えて",
+        "7203.TのAI調査を更新して、ニュースも更新して",
+    ],
+)
+def test_stock_request_ignores_questions_negation_and_other_actions(question):
+    assert stock_workflow_request(question) is None
 
 
 def test_confirmation_html_explains_create_report_safety_boundary():
@@ -415,6 +449,7 @@ def test_workflow_session_retry_control_allows_failed_research_confirmation_agai
         "workflow_update_research",
     )
     turn = {
+        "status": "complete",
         "assistant_workflow_session": retried.model_dump_json(),
         "assistant_action_results": json.dumps(
             [
@@ -436,6 +471,13 @@ def test_workflow_session_retry_control_allows_failed_research_confirmation_agai
         "フローを中止",
     ]
     assert _first_confirmable_action_id(turn) == "update_research"
+    assert _latest_confirmable_assistant_action_turn([turn]) == (turn, "update_research")
+    assert (
+        _latest_confirmable_assistant_action_turn(
+            [{**turn, "assistant_workflow_session": failed.model_dump_json()}]
+        )
+        is None
+    )
 
 
 def test_workflow_session_continue_existing_materials_moves_to_report_confirmation():

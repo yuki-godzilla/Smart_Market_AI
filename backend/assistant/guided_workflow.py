@@ -64,15 +64,26 @@ def build_deterministic_guided_workflow(
     context: SMAIAssistantContext,
     *,
     max_steps: int = 6,
+    stock_intent: Literal["research_update", "cockpit_deep_dive", "report_creation"] | None = None,
 ) -> AssistantGuidedWorkflow | None:
     """Build a deterministic guided workflow without executing any action."""
 
-    intent = _workflow_intent(context)
+    intent = stock_intent or _workflow_intent(context)
     if intent == "none":
         return None
 
     target_symbol = _target_symbol(context)
-    if intent == "ranking_deep_dive":
+    steps: tuple[AssistantWorkflowStep, ...]
+    if intent == "research_update":
+        if not target_symbol:
+            return None
+        steps = (
+            _research_step(context=context, target_symbol=target_symbol),
+            _report_step(target_symbol=target_symbol),
+        )
+        title = "AI調査を更新する確認フロー"
+        summary = "最新のニュース・開示・IR資料を取得します。"
+    elif intent == "ranking_deep_dive":
         steps = _ranking_deep_dive_steps(context=context, target_symbol=target_symbol)
         title = "ランキングから深掘りする確認フロー"
         summary = "候補を確認し、気になる銘柄をコックピットで深掘りします。"

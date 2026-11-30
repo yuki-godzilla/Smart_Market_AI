@@ -316,11 +316,10 @@ def render_ranking_history_detail(
         f"{'ピン留め中' if snapshot.is_pinned else '未ピン留め'}"
     )
     restore_col, pin_col, delete_col = st.columns(3)
-    if restore_col.button("この条件で再ランキング", use_container_width=True):
+    if restore_col.button("この条件を復元", use_container_width=True):
         restore_ranking_filters(snapshot.filters)
         st.session_state[RANKING_HISTORY_NOTICE_KEY] = (
-            "過去の検索条件をランキング画面に復元しました。"
-            "条件を確認して「ランキング作成」を押してください。"
+            "条件を復元しました。「ランキング作成」で実行できます。"
         )
         st.session_state[RANKING_HISTORY_VIEW_KEY] = "live"
         st.rerun()

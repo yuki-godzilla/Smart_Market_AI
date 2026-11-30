@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from streamlit.testing.v1 import AppTest
 
@@ -18,18 +18,14 @@ from ui.views.news import (
 )
 
 
-def test_news_dashboard_freshness_badge_keeps_header_context_compact():
+def test_news_dashboard_freshness_badge_labels_samples_without_fake_fetch_timestamp():
     snapshot = build_demo_news_dashboard_snapshot(now=datetime(2026, 6, 4, 10, 0, tzinfo=UTC))
 
     badge_html = news_dashboard_freshness_badge_html(snapshot)
 
-    assert "情報鮮度" in badge_html
-    assert "最新" in badge_html
-    assert "取得 2026-06-04 18:58 JST" in badge_html
-    assert "取得時刻 2026-06-04 18:58 JST" in badge_html
-    assert "表示データ" not in badge_html
-    assert "キャッシュサイズ" not in badge_html
-    assert "更新状態" not in badge_html
+    assert "サンプル" in badge_html
+    assert "最新" not in badge_html
+    assert "取得" not in badge_html
 
 
 def test_news_dashboard_freshness_badge_shows_jst_date_rollover():
@@ -39,10 +35,16 @@ def test_news_dashboard_freshness_badge_shows_jst_date_rollover():
         freshness_status="latest",
     )
 
-    badge_html = news_dashboard_freshness_badge_html(snapshot)
+    badge_html = news_dashboard_freshness_badge_html(snapshot, now=snapshot.generated_at)
+    aged = news_dashboard_freshness_badge_html(
+        snapshot, now=snapshot.generated_at + timedelta(hours=4)
+    )
 
     assert "取得 2026-06-05 08:13 JST" in badge_html
     assert "2026-06-04 23:13 UTC" not in badge_html
+    assert "最新" in badge_html
+    assert "最新" not in aged
+    assert "取得 2026-06-05 08:13 JST" in aged
 
 
 def test_news_dashboard_filtered_snapshot_filters_detail_conditions():
@@ -217,7 +219,7 @@ def test_investment_news_page_renders_with_streamlit_app(monkeypatch):
     multiselect_labels = [str(getattr(element, "label", "")) for element in app.multiselect]
     selectbox_labels = [str(getattr(element, "label", "")) for element in app.selectbox]
     checkbox_labels = [str(getattr(element, "label", "")) for element in app.checkbox]
-    assert "情報鮮度" in page_text
+    assert "サンプル" in page_text
     assert "ニュース表示の状態" not in page_text
     assert "表示データ" not in page_text
     assert "キャッシュサイズ" not in page_text
